@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+package trace;
+
+option go_package = "go_server/server03/proto";
+
+// TraceService gRPC 服务定义
+service TraceService {
+  // Process 处理链路追踪请求
+  rpc Process(ProcessRequest) returns (ProcessResponse);
+}
+
+// ProcessRequest 请求消息
+message ProcessRequest {
+  string message = 1;
+  string from_service = 2;
+  string timestamp = 3;
+  // W3C Trace Context headers (用于手动传递 trace 上下文)
+  string traceparent = 4;
+  string tracestate = 5;
+}
+
+// ProcessResponse 响应消息
+message ProcessResponse {
+  string service = 1;
+  string trace_id = 2;
+  string span_id = 3;
+  string message = 4;
+  string timestamp = 5;
+  string error = 6;
+}

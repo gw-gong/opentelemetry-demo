@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OpenTelemetry 链路追踪演示 - Client</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        .container {
+            background: white;
+            border-radius: 16px;
+            padding: 40px;
+            max-width: 600px;
+            width: 100%;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+            font-size: 24px;
+        }
+        .subtitle {
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 14px;
+        }
+        .call-chain {
+            background: #f8f9fa;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 30px;
+            font-family: monospace;
+            font-size: 12px;
+            line-height: 1.8;
+        }
+        .call-chain .arrow {
+            color: #667eea;
+            margin: 0 8px;
+        }
+        .btn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            font-size: 16px;
+            border-radius: 8px;
+            cursor: pointer;
+            width: 100%;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 30px rgba(102, 126, 234, 0.4);
+        }
+        .btn:active {
+            transform: translateY(0);
+        }
+        .btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+        }
+        .result {
+            margin-top: 20px;
+            padding: 20px;
+            border-radius: 8px;
+            display: none;
+        }
+        .result.success {
+            background: #d4edda;
+            color: #155724;
+            display: block;
+        }
+        .result.error {
+            background: #f8d7da;
+            color: #721c24;
+            display: block;
+        }
+        .trace-info {
+            margin-top: 20px;
+            padding: 15px;
+            background: #e9ecef;
+            border-radius: 8px;
+            font-family: monospace;
+            font-size: 12px;
+            word-break: break-all;
+            display: none;
+        }
+        .trace-info.show {
+            display: block;
+        }
+        .trace-info h4 {
+            margin-bottom: 10px;
+            color: #495057;
+        }
+        .trace-info p {
+            margin: 5px 0;
+        }
+        .trace-info .label {
+            color: #6c757d;
+        }
+        .trace-info .value {
+            color: #212529;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <!-- React CDN -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- OpenTelemetry 初始化脚本 - 在普通脚本中完成，避免 Babel 转译时机问题 -->
+    <script>
+        // ==================== OpenTelemetry 手动初始化 ====================
+        // 使用简化的手动追踪实现，不依赖复杂的 CDN bundle
+
+        // 服务配置
+        const SERVICE_NAME = 'Client';
+        const PYTHON_SERVER_URL = 'http://localhost:8001/api/call';
+        const JAEGER_HTTP_ENDPOINT = 'http://localhost:3000/proxy/v1/traces';
+
+        // 生成随机 ID 的工具函数
+        function generateTraceId() {
+            const bytes = new Uint8Array(16);
+            crypto.getRandomValues(bytes);
+            return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
+        }
+
+        function generateSpanId() {
+            const bytes = new Uint8Array(8);
+            crypto.getRandomValues(bytes);
+            return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
+        }
+
+        // 简化的 Span 类
+        class SimpleSpan {
+            constructor(name, options = {}) {
+                this.name = name;
+                this.traceId = options.traceId || generateTraceId();
+                this.spanId = generateSpanId();
+                this.parentSpanId = options.parentSpanId || null;
+                this.startTime = Date.now() * 1000000; // 纳秒
+                this.endTime = null;
+                this.attributes = options.attributes || {};
+                this.status = { code: 0 }; // UNSET
+                this.events = [];
+                this.kind = options.kind || 1; // INTERNAL
+            }
+
+            spanContext() {
+                return {
+                    traceId: this.traceId,
+                    spanId: this.spanId,
+                    traceFlags: 1
+                };
+            }
+
+            setAttribute(key, value) {
+                this.attributes[key] = value;
+            }
+
+            setStatus(status) {
+                this.status = status;
+            }
+
+            recordException(error) {
+                this.events.push({
+                    name: 'exception',
+                    time: Date.now() * 1000000,
+                    attributes: {
+                        'exception.type': error.name || 'Error',
+                        'exception.message': error.message || String(error)
+                    }
+                });
+            }
+
+            end() {
+                this.endTime = Date.now() * 1000000;
+                // 发送到 Jaeger
+                this._export();
+            }
+
+            _export() {
+                const spanData = {
+                    resourceSpans: [{
+                        resource: {
+                            attributes: [
+                                { key: 'service.name', value: { stringValue: SERVICE_NAME } },
+                                { key: 'service.version', value: { stringValue: '1.0.0' } },
+                                { key: 'deployment.environment', value: { stringValue: 'demo' } }
+                            ]
+                        },
+                        scopeSpans: [{
+                            scope: {
+                                name: SERVICE_NAME,
+                                version: '1.0.0'
+                            },
+                            spans: [{
+                                traceId: this.traceId,
+                                spanId: this.spanId,
+                                parentSpanId: this.parentSpanId || '',
+                                name: this.name,
+                                kind: this.kind,
+                                startTimeUnixNano: String(this.startTime),
+                                endTimeUnixNano: String(this.endTime),
+                                attributes: Object.entries(this.attributes).map(([key, value]) => ({
+                                    key,
+                                    value: typeof value === 'number' 
+                                        ? { intValue: value }
+                                        : { stringValue: String(value) }
+                                })),
+                                status: {
+                                    code: this.status.code === 2 ? 2 : (this.status.code === 1 ? 1 : 0),
+                                    message: this.status.message || ''
+                                },
+                                events: this.events.map(e => ({
+                                    name: e.name,
+                                    timeUnixNano: String(e.time),
+                                    attributes: Object.entries(e.attributes || {}).map(([key, value]) => ({
+                                        key,
+                                        value: { stringValue: String(value) }
+                                    }))
+                                }))
+                            }]
+                        }]
+                    }]
+                };
+
+                // 发送到 Jaeger OTLP HTTP 端点
+                fetch(JAEGER_HTTP_ENDPOINT, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(spanData)
+                }).then(res => {
+                    console.log('[Span 导出] 状态:', res.status);
+                }).catch(err => {
+                    console.error('[Span 导出失败]', err);
+                });
+            }
+        }
+
+        // 简化的 Tracer
+        window.OtelTracer = {
+            startSpan(name, options = {}) {
+                return new SimpleSpan(name, options);
+            }
+        };
+
+        // Span 状态码
+        window.OtelSpanStatusCode = {
+            UNSET: 0,
+            OK: 1,
+            ERROR: 2
+        };
+
+        // Span 类型
+        window.OtelSpanKind = {
+            INTERNAL: 1,
+            SERVER: 2,
+            CLIENT: 3,
+            PRODUCER: 4,
+            CONSUMER: 5
+        };
+
+        console.log('[OpenTelemetry] 简化版手动追踪初始化完成，服务名:', SERVICE_NAME);
+    </script>
+
+    <script type="text/babel">
+        // ==================== 使用简化的 OpenTelemetry 追踪 ====================
+        const tracer = window.OtelTracer;
+        const SpanStatusCode = window.OtelSpanStatusCode;
+        const SpanKind = window.OtelSpanKind;
+
+
+        // ==================== React 组件 ====================
+        function App() {
+            const [loading, setLoading] = React.useState(false);
+            const [result, setResult] = React.useState(null);
+            const [traceInfo, setTraceInfo] = React.useState(null);
+
+            // 点击按钮时手动创建 span 并发起请求
+            const handleClick = async () => {
+                setLoading(true);
+                setResult(null);
+                setTraceInfo(null);
+
+                // ===== 手动创建 span（点击触发时插桩，而非发起调用时） =====
+                const span = tracer.startSpan('Client_TriggerRequest', {
+                    kind: SpanKind.CLIENT,
+                    attributes: {
+                        'component': 'react-button',
+                        'http.method': 'POST',
+                        'http.url': PYTHON_SERVER_URL,
+                        'custom.action': 'user-click-trigger'
+                    }
+                });
+
+                // 获取 trace 信息用于显示
+                const spanContext = span.spanContext();
+                const traceId = spanContext.traceId;
+                const spanId = spanContext.spanId;
+
+                console.log('[Span 创建] TraceID:', traceId, 'SpanID:', spanId);
+
+                // 构建 traceparent header（W3C Trace Context 格式）
+                // 格式: 00-{traceId}-{spanId}-{flags}
+                const traceparent = `00-${traceId}-${spanId}-01`;
+
+                setTraceInfo({
+                    traceId: traceId,
+                    spanId: spanId,
+                    traceparent: traceparent
+                });
+
+                try {
+                    // 直接发起 fetch 请求，手动注入 traceparent header
+                    const response = await fetch(PYTHON_SERVER_URL, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            // 手动注入 traceparent（W3C Trace Context 格式）
+                            'traceparent': traceparent
+                        },
+                        body: JSON.stringify({
+                            message: 'Hello from Client',
+                            timestamp: new Date().toISOString()
+                        })
+                    });
+
+                    const data = await response.json();
+                    
+                    // 设置 span 成功状态
+                    span.setStatus({ code: SpanStatusCode.OK });
+                    span.setAttribute('http.status_code', response.status);
+                    
+                    console.log('[请求成功]', data);
+                    setResult({ success: true, data: data });
+
+                } catch (error) {
+                    // 设置 span 失败状态
+                    span.setStatus({
+                        code: SpanStatusCode.ERROR,
+                        message: error.message
+                    });
+                    span.recordException(error);
+                    
+                    console.error('[请求失败]', error);
+                    setResult({ success: false, error: error.message });
+
+                } finally {
+                    // 手动结束 span
+                    span.end();
+                    console.log('[Span 结束] TraceID:', traceId);
+                    setLoading(false);
+                }
+            };
+
+            return (
+                <div className="container">
+                    <h1>OpenTelemetry 链路追踪演示</h1>
+                    <p className="subtitle">纯手动插桩 · 跨语言链路 · HTTP/gRPC</p>
+                    
+                    <div className="call-chain">
+                        <strong>调用链路：</strong><br/>
+                        <span style={{color: '#667eea', fontWeight: 'bold'}}>Client</span>
+                        <span className="arrow">→</span>
+                        python_server
+                        <span className="arrow">→</span>
+                        nodejs_server
+                        <span className="arrow">→</span>
+                        go_server01
+                        <span className="arrow">→</span>
+                        go_server02
+                        <span className="arrow">→</span>
+                        go_server03
+                    </div>
+
+                    <button 
+                        className="btn" 
+                        onClick={handleClick}
+                        disabled={loading}
+                    >
+                        {loading ? '请求中...' : '触发链路追踪请求'}
+                    </button>
+
+                    {traceInfo && (
+                        <div className={`trace-info ${traceInfo ? 'show' : ''}`}>
+                            <h4>Trace 信息</h4>
+                            <p><span className="label">TraceID: </span><span className="value">{traceInfo.traceId}</span></p>
+                            <p><span className="label">SpanID: </span><span className="value">{traceInfo.spanId}</span></p>
+                            <p><span className="label">traceparent: </span><span className="value">{traceInfo.traceparent}</span></p>
+                        </div>
+                    )}
+
+                    {result && (
+                        <div className={`result ${result.success ? 'success' : 'error'}`}>
+                            {result.success ? (
+                                <div>
+                                    <strong>✓ 请求成功</strong>
+                                    <pre style={{marginTop: '10px', fontSize: '12px', whiteSpace: 'pre-wrap'}}>
+                                        {JSON.stringify(result.data, null, 2)}
+                                    </pre>
+                                </div>
+                            ) : (
+                                <div>
+                                    <strong>✗ 请求失败</strong>
+                                    <p style={{marginTop: '10px'}}>{result.error}</p>
+                                </div>
+                            )}
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        // 渲染 React 应用
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
