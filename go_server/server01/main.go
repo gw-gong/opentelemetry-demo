@@ -1,5 +1,5 @@
-// Go HTTP 服务01
-// 核心约束：禁用 OpenTelemetry 全局自动注册，仅手动插桩
+// Go HTTP Server 01
+// Core constraint: Disable OpenTelemetry global auto-registration, use manual instrumentation only
 
 package main
 
@@ -21,7 +21,7 @@ import (
 	"go_server/tracing"
 )
 
-// 服务配置
+// Service configuration
 const (
 	ServiceName        = "GoServer01"
 	Port               = ":8003"
@@ -33,14 +33,14 @@ var tracer trace.Tracer
 
 // ==================== HTTP Handler ====================
 
-// RequestPayload 请求体结构
+// RequestPayload defines the request body structure
 type RequestPayload struct {
 	Message     string `json:"message,omitempty"`
 	FromService string `json:"from_service,omitempty"`
 	Timestamp   string `json:"timestamp,omitempty"`
 }
 
-// ResponsePayload 响应体结构
+// ResponsePayload defines the response body structure
 type ResponsePayload struct {
 	Service            string          `json:"service"`
 	TraceID            string          `json:"trace_id"`
@@ -52,31 +52,31 @@ type ResponsePayload struct {
 	Error              string          `json:"error,omitempty"`
 }
 
-// callHandler 处理来自 nodejs_server 的 HTTP 请求
+// callHandler handles HTTP requests from nodejs_server
 func callHandler(w http.ResponseWriter, r *http.Request) {
-	// ===== 从请求头中提取 trace 上下文 =====
+	// ===== Extract trace context from request headers =====
 	ctx := otel.GetTextMapPropagator().Extract(r.Context(), propagation.HeaderCarrier(r.Header))
 
-	// ===== 手动创建 span（服务入口插桩） =====
+	// ===== Manually create span (service entry instrumentation) =====
 	ctx, span := tracer.Start(ctx, fmt.Sprintf("%s_HandleRequest", ServiceName))
 	defer span.End()
 
-	// 解析请求体
+	// Parse request body
 	var payload RequestPayload
 	if r.Body != nil {
 		body, _ := io.ReadAll(r.Body)
 		json.Unmarshal(body, &payload)
 	}
 
-	// 获取当前 span 的 trace 信息
+	// Get trace info from current span
 	spanCtx := span.SpanContext()
 	traceID := spanCtx.TraceID().String()
 	spanID := spanCtx.SpanID().String()
 
-	log.Printf("[%s] 收到请求: %+v", ServiceName, payload)
+	log.Printf("[%s] Received request: %+v", ServiceName, payload)
 	log.Printf("[%s] TraceID: %s, SpanID: %s", ServiceName, traceID, spanID)
 
-	// ===== 调用 server02 =====
+	// ===== Call server02 =====
 	downstreamResp, err := callServer02(ctx, &payload)
 	if err != nil {
 		span.SetStatus(codes.Error, err.Error())
@@ -88,23 +88,23 @@ func callHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 设置 span 成功状态
+	// Set span success status
 	span.SetStatus(codes.Ok, "success")
 
 	writeJSONResponse(w, http.StatusOK, &ResponsePayload{
 		Service:            ServiceName,
 		TraceID:            traceID,
 		SpanID:             spanID,
-		Message:            fmt.Sprintf("处理完成 from %s", ServiceName),
+		Message:            fmt.Sprintf("Processing completed from %s", ServiceName),
 		Received:           &payload,
 		DownstreamResponse: downstreamResp,
 		Timestamp:          time.Now().Format(time.RFC3339),
 	})
 }
 
-// callServer02 调用 server02
+// callServer02 calls server02
 func callServer02(ctx context.Context, payload *RequestPayload) (json.RawMessage, error) {
-	// 构建请求体
+	// Build request body
 	reqBody := map[string]interface{}{
 		"message":      payload.Message,
 		"from_service": ServiceName,
@@ -112,43 +112,43 @@ func callServer02(ctx context.Context, payload *RequestPayload) (json.RawMessage
 	}
 	jsonBody, _ := json.Marshal(reqBody)
 
-	// 创建 HTTP 请求
+	// Create HTTP request
 	req, err := http.NewRequestWithContext(ctx, "POST", Server02URL, bytes.NewBuffer(jsonBody))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	// ===== 注入 trace 上下文到请求头 =====
+	// ===== Inject trace context into request headers =====
 	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
 
-	log.Printf("[%s] 调用 Server02: %s", ServiceName, Server02URL)
-	log.Printf("[%s] 注入 headers: traceparent=%s", ServiceName, req.Header.Get("traceparent"))
+	log.Printf("[%s] Calling Server02: %s", ServiceName, Server02URL)
+	log.Printf("[%s] Injected headers: traceparent=%s", ServiceName, req.Header.Get("traceparent"))
 
-	// 发起请求
+	// Send request
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		log.Printf("[%s] 调用 Server02 失败: %s", ServiceName, err.Error())
+		log.Printf("[%s] Failed to call Server02: %s", ServiceName, err.Error())
 		return json.RawMessage(`{"error": "` + err.Error() + `"}`), nil
 	}
 	defer resp.Body.Close()
 
-	// 读取响应
+	// Read response
 	respBody, _ := io.ReadAll(resp.Body)
 
-	log.Printf("[%s] Server02 响应: %s", ServiceName, string(respBody))
+	log.Printf("[%s] Server02 response: %s", ServiceName, string(respBody))
 	return respBody, nil
 }
 
-// writeJSONResponse 写入 JSON 响应
+// writeJSONResponse writes JSON response
 func writeJSONResponse(w http.ResponseWriter, statusCode int, data interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(statusCode)
 	json.NewEncoder(w).Encode(data)
 }
 
-// corsMiddleware CORS 中间件
+// corsMiddleware is the CORS middleware
 func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
@@ -167,29 +167,29 @@ func corsMiddleware(next http.Handler) http.Handler {
 func main() {
 	ctx := context.Background()
 
-	// 初始化 OpenTelemetry
+	// Initialize OpenTelemetry
 	result, err := tracing.InitTracer(ctx, tracing.Config{
 		ServiceName:        ServiceName,
 		JaegerGRPCEndpoint: JaegerGRPCEndpoint,
 	})
 	if err != nil {
-		log.Fatalf("初始化 Tracer 失败: %v", err)
+		log.Fatalf("Failed to initialize Tracer: %v", err)
 	}
 	tracer = result.Tracer
 	defer func() {
 		if err := result.TracerProvider.Shutdown(ctx); err != nil {
-			log.Printf("关闭 TracerProvider 失败: %v", err)
+			log.Printf("Failed to shutdown TracerProvider: %v", err)
 		}
 	}()
 
-	// 设置路由
+	// Set up routes
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/call", callHandler)
-	// 启动服务
-	log.Printf("[%s] 服务启动在 http://localhost%s", ServiceName, Port)
-	log.Printf("[%s] API 接口: POST http://localhost%s/api/call", ServiceName, Port)
+	// Start service
+	log.Printf("[%s] Service started at http://localhost%s", ServiceName, Port)
+	log.Printf("[%s] API endpoint: POST http://localhost%s/api/call", ServiceName, Port)
 
 	if err := http.ListenAndServe(Port, corsMiddleware(mux)); err != nil {
-		log.Fatalf("服务启动失败: %v", err)
+		log.Fatalf("Failed to start service: %v", err)
 	}
 }

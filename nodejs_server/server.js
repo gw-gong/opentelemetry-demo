@@ -1,13 +1,13 @@
 /**
- * Node.js Express HTTP 服务
- * 核心约束：禁用 OpenTelemetry 全局自动注册，仅手动插桩
+ * Node.js Express HTTP Service
+ * Core constraint: Disable OpenTelemetry global auto-registration, use manual instrumentation only
  */
 
 const express = require('express');
 const http = require('http');
 
-// ==================== OpenTelemetry 手动初始化 ====================
-// 核心约束：禁用全局自动注册，纯手动创建 TracerProvider 和 Tracer
+// ==================== OpenTelemetry Manual Initialization ====================
+// Core constraint: Disable global auto-registration, manually create TracerProvider and Tracer
 
 const { trace, context, SpanKind, SpanStatusCode } = require('@opentelemetry/api');
 const { NodeTracerProvider } = require('@opentelemetry/sdk-trace-node');
@@ -18,50 +18,50 @@ const { OTLPTraceExporter } = require('@opentelemetry/exporter-trace-otlp-http')
 const { W3CTraceContextPropagator } = require('@opentelemetry/core');
 const { propagation } = require('@opentelemetry/api');
 
-// 服务配置
+// Service configuration
 const SERVICE_NAME = 'NodejsServer';
 const PORT = 8002;
 const GO_SERVER01_URL = 'http://localhost:8003/api/call';
 const JAEGER_HTTP_ENDPOINT = 'http://10.251.179.31:4318/v1/traces';
 
-// ===== 手动创建 Resource =====
+// ===== Manually create Resource =====
 const resource = new Resource({
     [SEMRESATTRS_SERVICE_NAME]: SERVICE_NAME
 });
 
-// ===== 手动创建 OTLP HTTP Exporter =====
+// ===== Manually create OTLP HTTP Exporter =====
 const exporter = new OTLPTraceExporter({
     url: JAEGER_HTTP_ENDPOINT,
 });
 
-// ===== 手动创建 TracerProvider（禁用任何自动注册） =====
+// ===== Manually create TracerProvider (disable any auto-registration) =====
 const tracerProvider = new NodeTracerProvider({
     resource: resource
 });
 
-// ===== 手动添加 SpanProcessor =====
+// ===== Manually add SpanProcessor =====
 tracerProvider.addSpanProcessor(new BatchSpanProcessor(exporter));
 
-// ===== 手动注册 TracerProvider（仅用于获取 tracer，不开启自动插桩） =====
+// ===== Manually register TracerProvider (only for getting tracer, no auto-instrumentation) =====
 tracerProvider.register();
 
-// ===== 手动设置全局 Propagator（W3C TraceContext） =====
+// ===== Manually set global Propagator (W3C TraceContext) =====
 propagation.setGlobalPropagator(new W3CTraceContextPropagator());
 
-// ===== 手动获取 Tracer 实例 =====
+// ===== Manually get Tracer instance =====
 const tracer = trace.getTracer(SERVICE_NAME, '1.0.0');
 
-console.log(`[OpenTelemetry] 手动初始化完成，服务名: ${SERVICE_NAME}`);
+console.log(`[OpenTelemetry] Manual initialization completed, service name: ${SERVICE_NAME}`);
 
-// ==================== Express 服务初始化 ====================
+// ==================== Express Service Initialization ====================
 
 const app = express();
 
-// 解析 JSON 请求体
+// Parse JSON request body
 app.use(express.json());
 
 /**
- * 从请求头中提取 trace 上下文
+ * Extract trace context from request headers
  */
 function extractContext(req) {
     const carrier = {
@@ -72,7 +72,7 @@ function extractContext(req) {
 }
 
 /**
- * 向请求头中注入 trace 上下文
+ * Inject trace context into request headers
  */
 function injectContext(headers) {
     propagation.inject(context.active(), headers);
@@ -81,51 +81,51 @@ function injectContext(headers) {
 
 /**
  * POST /api/call
- * 处理来自 python_server 的 HTTP 请求
- * 手动创建 span 包裹服务处理逻辑，调用 go_server01 并自动传递 trace 上下文
+ * Handle HTTP requests from python_server
+ * Manually create span to wrap service processing logic, call go_server01 and automatically pass trace context
  */
 app.post('/api/call', async (req, res) => {
-    // ===== 从请求头中提取 trace 上下文 =====
+    // ===== Extract trace context from request headers =====
     const parentContext = extractContext(req);
     
-    // ===== 手动创建 span（服务入口插桩） =====
+    // ===== Manually create span (service entry instrumentation) =====
     const span = tracer.startSpan(
         `${SERVICE_NAME}_HandleRequest`,
         {},
         parentContext
     );
     
-    // 在 span 上下文中执行后续逻辑
+    // Execute subsequent logic within span context
     return context.with(trace.setSpan(parentContext, span), async () => {
         try {
             const body = req.body || {};
-            console.log(`[${SERVICE_NAME}] 收到请求:`, body);
+            console.log(`[${SERVICE_NAME}] Received request:`, body);
             
-            // 获取当前 span 的 trace 信息
+            // Get trace info from current span
             const spanContext = span.spanContext();
             const traceId = spanContext.traceId;
             const spanId = spanContext.spanId;
             
             console.log(`[${SERVICE_NAME}] TraceID: ${traceId}, SpanID: ${spanId}`);
             
-            // ===== 调用 go_server01 =====
+            // ===== Call go_server01 =====
             const goServerResponse = await callGoServer01(body);
             
-            // 设置 span 成功状态
+            // Set span success status
             span.setStatus({ code: SpanStatusCode.OK });
             
             res.json({
                 service: SERVICE_NAME,
                 trace_id: traceId,
                 span_id: spanId,
-                message: `处理完成 from ${SERVICE_NAME}`,
+                message: `Processing completed from ${SERVICE_NAME}`,
                 received: body,
                 downstream_response: goServerResponse,
                 timestamp: new Date().toISOString()
             });
             
         } catch (error) {
-            console.error(`[${SERVICE_NAME}] 请求处理失败:`, error.message);
+            console.error(`[${SERVICE_NAME}] Request processing failed:`, error.message);
             span.setStatus({ code: SpanStatusCode.ERROR, message: error.message });
             
             res.status(500).json({
@@ -141,21 +141,21 @@ app.post('/api/call', async (req, res) => {
 });
 
 /**
- * 调用 go_server01
+ * Call go_server01
  */
 function callGoServer01(payload) {
     return new Promise((resolve, reject) => {
         try {
-            // ===== 准备请求头，注入 trace 上下文 =====
+            // ===== Prepare request headers, inject trace context =====
             const headers = {
                 'Content-Type': 'application/json'
             };
             injectContext(headers);
             
-            console.log(`[${SERVICE_NAME}] 调用 GoServer01: ${GO_SERVER01_URL}`);
-            console.log(`[${SERVICE_NAME}] 注入 headers:`, headers);
+            console.log(`[${SERVICE_NAME}] Calling GoServer01: ${GO_SERVER01_URL}`);
+            console.log(`[${SERVICE_NAME}] Injected headers:`, headers);
             
-            // 解析 URL
+            // Parse URL
             const url = new URL(GO_SERVER01_URL);
             
             const requestData = JSON.stringify({
@@ -184,7 +184,7 @@ function callGoServer01(payload) {
                 res.on('end', () => {
                     try {
                         const result = JSON.parse(data);
-                        console.log(`[${SERVICE_NAME}] GoServer01 响应:`, result);
+                        console.log(`[${SERVICE_NAME}] GoServer01 response:`, result);
                         resolve(result);
                     } catch (parseError) {
                         reject(parseError);
@@ -193,7 +193,7 @@ function callGoServer01(payload) {
             });
             
             req.on('error', (error) => {
-                console.error(`[${SERVICE_NAME}] 调用 GoServer01 失败:`, error.message);
+                console.error(`[${SERVICE_NAME}] Failed to call GoServer01:`, error.message);
                 resolve({ error: error.message });
             });
             
@@ -206,17 +206,17 @@ function callGoServer01(payload) {
     });
 }
 
-// 启动服务
+// Start service
 app.listen(PORT, () => {
-    console.log(`[${SERVICE_NAME}] 服务启动在 http://localhost:${PORT}`);
-    console.log(`[${SERVICE_NAME}] API 接口: POST http://localhost:${PORT}/api/call`);
+    console.log(`[${SERVICE_NAME}] Service started at http://localhost:${PORT}`);
+    console.log(`[${SERVICE_NAME}] API endpoint: POST http://localhost:${PORT}/api/call`);
 });
 
-// 优雅关闭
+// Graceful shutdown
 process.on('SIGTERM', () => {
-    console.log(`[${SERVICE_NAME}] 收到 SIGTERM 信号，正在关闭...`);
+    console.log(`[${SERVICE_NAME}] Received SIGTERM signal, shutting down...`);
     tracerProvider.shutdown().then(() => {
-        console.log(`[${SERVICE_NAME}] TracerProvider 已关闭`);
+        console.log(`[${SERVICE_NAME}] TracerProvider has been shut down`);
         process.exit(0);
     });
 });

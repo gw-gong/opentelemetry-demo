@@ -1,80 +1,80 @@
-# Go Server02 - HTTP 服务 OpenTelemetry 手动插桩
+# Go Server02 - HTTP Service OpenTelemetry Manual Instrumentation
 
-基于 Go 标准库 net/http 实现的 HTTP 服务，接收 HTTP 请求并通过 gRPC 调用 server03，演示 OpenTelemetry SDK 手动插桩。
+An HTTP service based on Go standard library net/http that receives HTTP requests and calls server03 via gRPC, demonstrating OpenTelemetry SDK manual instrumentation.
 
-> **说明**：本示例直接在业务代码中调用 SDK，目的是清晰展示 OpenTelemetry 的核心 API 用法。生产环境中可将这些逻辑封装为中间件/拦截器以复用。
+> **Note**: This example directly calls SDK in business code to clearly demonstrate OpenTelemetry core API usage. In production, consider encapsulating this logic into middleware/interceptors for reuse.
 
-> **采样率**：本项目所有服务均配置 **100% 采样率**（`AlwaysSample`），无论测试环境还是生产环境都确保每条 trace 完整记录，便于问题排查和全链路分析。
+> **Sampling Rate**: All services in this project are configured with **100% sampling rate** (`AlwaysSample`) to ensure complete trace recording in both test and production environments, facilitating issue troubleshooting and full-chain analysis.
 
-## 运行方式
+## Running
 
-### 1. 下载依赖
+### 1. Download Dependencies
 
 ```bash
 cd go_server
 go mod tidy
 ```
 
-### 2. 启动服务
+### 2. Start Service
 
 ```bash
 cd go_server/server02
 go run main.go
 ```
 
-服务将在 `http://localhost:8004` 启动。
+Service will start at `http://localhost:8004`.
 
-## 核心依赖说明
+## Core Dependencies
 
-| 依赖包                                                          | 用途               |
-| --------------------------------------------------------------- | ------------------ |
-| go.opentelemetry.io/otel                                        | OpenTelemetry API  |
-| go.opentelemetry.io/otel/sdk                                    | OpenTelemetry SDK  |
-| go.opentelemetry.io/otel/trace                                  | Trace API          |
-| go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc | OTLP gRPC Exporter |
-| google.golang.org/grpc                                          | gRPC 客户端/服务端 |
-| google.golang.org/protobuf                                      | Protocol Buffers   |
+| Package                                                         | Purpose              |
+| --------------------------------------------------------------- | -------------------- |
+| go.opentelemetry.io/otel                                        | OpenTelemetry API    |
+| go.opentelemetry.io/otel/sdk                                    | OpenTelemetry SDK    |
+| go.opentelemetry.io/otel/trace                                  | Trace API            |
+| go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc | OTLP gRPC Exporter   |
+| google.golang.org/grpc                                          | gRPC client/server   |
+| google.golang.org/protobuf                                      | Protocol Buffers     |
 
-## 手动插桩关键点
+## Manual Instrumentation Key Points
 
-### 1. HTTP 入口：提取上游 trace 上下文
+### 1. HTTP Entry: Extract Upstream Trace Context
 
 ```go
 func callHandler(w http.ResponseWriter, r *http.Request) {
-    // 关键 SDK 调用：从 HTTP Header 提取 trace 上下文
+    // Key SDK call: Extract trace context from HTTP Header
     ctx := otel.GetTextMapPropagator().Extract(r.Context(), propagation.HeaderCarrier(r.Header))
   
-    // 手动创建 span
+    // Manually create span
     ctx, span := tracer.Start(ctx, "GoServer02_HandleRequest")
     defer span.End()
   
-    // 业务逻辑...
+    // Business logic...
     span.SetStatus(codes.Ok, "success")
 }
 ```
 
-### 2. gRPC 调用：注入 trace 上下文到 metadata
+### 2. gRPC Call: Inject Trace Context into Metadata
 
 ```go
 func callServer03GRPC(ctx context.Context, payload *RequestPayload) {
-    // 创建 gRPC 连接
+    // Create gRPC connection
     conn, _ := grpc.Dial(Server03GRPCAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
     client := pb.NewTraceServiceClient(conn)
 
-    // ===== 关键 SDK 调用：手动注入 trace 上下文到 metadata =====
+    // ===== Key SDK call: Manually inject trace context into metadata =====
     md := metadata.MD{}
     otel.GetTextMapPropagator().Inject(ctx, MetadataCarrier(md))
     ctx = metadata.NewOutgoingContext(ctx, md)
   
-    // 发起调用，trace 信息通过 metadata 传递给下游
+    // Make call, trace info propagates to downstream via metadata
     resp, _ := client.Process(ctx, req)
 }
 ```
 
-### 3. MetadataCarrier：适配 gRPC metadata
+### 3. MetadataCarrier: Adapter for gRPC Metadata
 
 ```go
-// 实现 TextMapCarrier 接口，用于 gRPC metadata 的 trace 传播
+// Implements TextMapCarrier interface for gRPC metadata trace propagation
 type MetadataCarrier metadata.MD
 
 func (m MetadataCarrier) Get(key string) string {
@@ -98,38 +98,38 @@ func (m MetadataCarrier) Keys() []string {
 }
 ```
 
-## 关键 SDK 方法说明
+## Key SDK Method Reference
 
-| SDK 方法                                              | 用途                               | 使用场景               |
-| ----------------------------------------------------- | ---------------------------------- | ---------------------- |
-| `otel.GetTextMapPropagator().Extract(ctx, carrier)` | 从 carrier 提取 trace 上下文到 ctx | 服务入口（接收请求时） |
-| `otel.GetTextMapPropagator().Inject(ctx, carrier)`  | 从 ctx 注入 trace 上下文到 carrier | 调用下游（发送请求前） |
-| `tracer.Start(ctx, spanName)`                       | 创建新的 span                      | 每个需要追踪的操作     |
-| `span.SetStatus(codes.Ok, "msg")`                   | 设置 span 状态                     | 操作完成时             |
+| SDK Method                                            | Purpose                              | Use Case                   |
+| ----------------------------------------------------- | ------------------------------------ | -------------------------- |
+| `otel.GetTextMapPropagator().Extract(ctx, carrier)` | Extract trace context from carrier to ctx | Service entry (receiving)   |
+| `otel.GetTextMapPropagator().Inject(ctx, carrier)`  | Inject trace context from ctx to carrier   | Downstream call (sending)   |
+| `tracer.Start(ctx, spanName)`                       | Create new span                          | Each operation to trace     |
+| `span.SetStatus(codes.Ok, "msg")`                   | Set span status                          | On operation completion     |
 
-## 生产环境建议
+## Production Recommendations
 
-本示例直接在业务代码中调用 SDK，适合学习理解。生产环境建议：
+This example directly calls SDK in business code, suitable for learning. For production:
 
-1. **封装为拦截器**：将 Inject/Extract 逻辑封装为 gRPC 拦截器
-2. ****本次需求不建议使用 otelgrpc**：`go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc` 提供的开箱即用的拦截器，因为会自动为所有请求注册一个span。**
+1. **Encapsulate as Interceptors**: Wrap Inject/Extract logic into gRPC interceptors
+2. **Not recommended to use otelgrpc for this requirement**: The `go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc` package provides ready-to-use interceptors, but it automatically registers a span for all requests.
 
-## 生成 gRPC 代码
+## Generate gRPC Code
 
-如需重新生成 protobuf 代码：
+To regenerate protobuf code:
 
 ```bash
 cd go_server/server02/proto
 protoc --go_out=. --go_opt=paths=source_relative --go-grpc_out=. --go-grpc_opt=paths=source_relative trace.proto
 ```
 
-## API 接口
+## API Endpoint
 
 ### POST /api/call
 
-接收 server01 的 HTTP 请求，处理后通过 gRPC 调用 server03。
+Receives HTTP requests from server01, processes and calls server03 via gRPC.
 
-**请求示例：**
+**Request Example:**
 
 ```json
 {
@@ -138,21 +138,21 @@ protoc --go_out=. --go_opt=paths=source_relative --go-grpc_out=. --go-grpc_opt=p
 }
 ```
 
-**响应示例：**
+**Response Example:**
 
 ```json
 {
     "service": "GoServer02",
     "trace_id": "abc123...",
     "span_id": "def456...",
-    "message": "处理完成 from GoServer02",
+    "message": "Processed from GoServer02",
     "received": { "message": "Hello from Client" },
-    "downstream_response": { /* go_server03 响应 */ },
+    "downstream_response": { /* go_server03 response */ },
     "timestamp": "2024-01-01T00:00:01Z"
 }
 ```
 
-## 调用链路
+## Call Chain
 
 ```
 client
@@ -163,7 +163,7 @@ nodejs_server
     ↓
 go_server/server01
     ↓ HTTP POST /api/call
-GoServer02 (本服务)
+GoServer02 (This Service)
     ↓ gRPC TraceService.Process
 go_server/server03
 ```

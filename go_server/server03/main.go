@@ -1,6 +1,6 @@
-// Go gRPC 服务03（链路终点）
-// 手动插桩演示：直接调用 OpenTelemetry SDK 进行 trace 上下文传播
-// 注意：生产环境可封装为中间件/拦截器，这里为演示 SDK 使用不做封装
+// Go gRPC Server 03 (End of trace chain)
+// Manual instrumentation demo: Direct OpenTelemetry SDK calls for trace context propagation
+// Note: In production, this can be encapsulated as middleware/interceptor; here we demonstrate raw SDK usage
 
 package main
 
@@ -21,10 +21,10 @@ import (
 	"go_server/tracing"
 )
 
-// ==================== Trace 传播辅助类型 ====================
+// ==================== Trace Propagation Helper Types ====================
 
-// MetadataCarrier 实现 TextMapCarrier 接口，用于 gRPC metadata 的 trace 传播
-// 生产环境可封装为公共库，这里为演示 SDK 使用直接定义
+// MetadataCarrier implements TextMapCarrier interface for gRPC metadata trace propagation
+// In production, this can be encapsulated as a common library; here we define it directly for SDK demonstration
 type MetadataCarrier metadata.MD
 
 func (m MetadataCarrier) Get(key string) string {
@@ -47,7 +47,7 @@ func (m MetadataCarrier) Keys() []string {
 	return keys
 }
 
-// 服务配置
+// Service configuration
 const (
 	ServiceName        = "GoServer03"
 	Port               = ":8005"
@@ -56,92 +56,92 @@ const (
 
 var tracer trace.Tracer
 
-// ==================== gRPC 服务实现 ====================
+// ==================== gRPC Service Implementation ====================
 
-// traceServer 实现 TraceServiceServer 接口
+// traceServer implements the TraceServiceServer interface
 type traceServer struct {
 	pb.UnimplementedTraceServiceServer
 }
 
-// Process 处理来自 server02 的 gRPC 请求
+// Process handles gRPC requests from server02
 func (s *traceServer) Process(ctx context.Context, req *pb.ProcessRequest) (*pb.ProcessResponse, error) {
-	// ===== 手动从 gRPC metadata 中提取 trace 上下文 =====
-	// 关键 SDK 调用：otel.GetTextMapPropagator().Extract()
-	// 从 metadata 中提取 trace 信息，注入到 ctx，实现跨服务链路关联
+	// ===== Manually extract trace context from gRPC metadata =====
+	// Key SDK call: otel.GetTextMapPropagator().Extract()
+	// Extract trace info from metadata and inject into ctx for cross-service trace correlation
 	md, ok := metadata.FromIncomingContext(ctx)
 	if ok {
 		ctx = otel.GetTextMapPropagator().Extract(ctx, MetadataCarrier(md))
-		log.Printf("[%s] 手动提取 trace 从 metadata: traceparent=%s", ServiceName, md.Get("traceparent"))
+		log.Printf("[%s] Manually extracted trace from metadata: traceparent=%s", ServiceName, md.Get("traceparent"))
 	}
 
-	// ===== 手动创建业务 span =====
+	// ===== Manually create business span =====
 	ctx, span := tracer.Start(ctx, fmt.Sprintf("%s_Process", ServiceName))
 	defer span.End()
 
-	// 获取当前 span 的 trace 信息
+	// Get trace info from current span
 	spanCtx := span.SpanContext()
 	traceID := spanCtx.TraceID().String()
 	spanID := spanCtx.SpanID().String()
 
-	log.Printf("[%s] 收到 gRPC 请求: message=%s, from_service=%s", ServiceName, req.Message, req.FromService)
+	log.Printf("[%s] Received gRPC request: message=%s, from_service=%s", ServiceName, req.Message, req.FromService)
 	log.Printf("[%s] TraceID: %s, SpanID: %s", ServiceName, traceID, spanID)
 
-	// ===== 模拟业务处理 =====
+	// ===== Simulate business processing =====
 	processResult := processBusinessLogic(ctx, req)
 
-	// 设置 span 成功状态
+	// Set span success status
 	span.SetStatus(codes.Ok, "success")
 
-	log.Printf("[%s] 处理完成，返回响应", ServiceName)
+	log.Printf("[%s] Processing completed, returning response", ServiceName)
 
 	return &pb.ProcessResponse{
 		Service:   ServiceName,
 		TraceId:   traceID,
 		SpanId:    spanID,
-		Message:   fmt.Sprintf("处理完成 from %s: %s", ServiceName, processResult),
+		Message:   fmt.Sprintf("Processing completed from %s: %s", ServiceName, processResult),
 		Timestamp: time.Now().Format(time.RFC3339),
 	}, nil
 }
 
-// processBusinessLogic 模拟业务处理逻辑
+// processBusinessLogic simulates business processing logic
 func processBusinessLogic(_ context.Context, req *pb.ProcessRequest) string {
-	// 模拟一些处理时间
+	// Simulate some processing time
 	time.Sleep(10 * time.Millisecond)
 
-	return fmt.Sprintf("已处理来自 %s 的消息: %s", req.FromService, req.Message)
+	return fmt.Sprintf("Processed message from %s: %s", req.FromService, req.Message)
 }
 
 func main() {
 	ctx := context.Background()
 
-	// 初始化 OpenTelemetry
+	// Initialize OpenTelemetry
 	result, err := tracing.InitTracer(ctx, tracing.Config{
 		ServiceName:        ServiceName,
 		JaegerGRPCEndpoint: JaegerGRPCEndpoint,
 	})
 	if err != nil {
-		log.Fatalf("初始化 Tracer 失败: %v", err)
+		log.Fatalf("Failed to initialize Tracer: %v", err)
 	}
 	tracer = result.Tracer
 	defer result.TracerProvider.Shutdown(ctx)
 
-	// 创建 TCP 监听器
+	// Create TCP listener
 	lis, err := net.Listen("tcp", Port)
 	if err != nil {
-		log.Fatalf("监听端口失败: %v", err)
+		log.Fatalf("Failed to listen on port: %v", err)
 	}
 
-	// 创建 gRPC 服务器（不使用拦截器，在业务代码中手动处理 trace）
+	// Create gRPC server (no interceptor, manually handle trace in business code)
 	grpcServer := grpc.NewServer()
 
-	// 注册服务
+	// Register service
 	pb.RegisterTraceServiceServer(grpcServer, &traceServer{})
 
-	log.Printf("[%s] gRPC 服务启动在 localhost%s", ServiceName, Port)
-	log.Printf("[%s] gRPC 方法: TraceService.Process", ServiceName)
+	log.Printf("[%s] gRPC service started at localhost%s", ServiceName, Port)
+	log.Printf("[%s] gRPC method: TraceService.Process", ServiceName)
 
-	// 启动服务
+	// Start service
 	if err := grpcServer.Serve(lis); err != nil {
-		log.Fatalf("gRPC 服务启动失败: %v", err)
+		log.Fatalf("Failed to start gRPC service: %v", err)
 	}
 }

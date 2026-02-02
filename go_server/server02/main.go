@@ -1,6 +1,6 @@
-// Go HTTP 服务02
-// 手动插桩演示：直接调用 OpenTelemetry SDK 进行 trace 上下文传播
-// 注意：生产环境可封装为中间件/拦截器，这里为演示 SDK 使用不做封装
+// Go HTTP Server 02
+// Manual instrumentation demo: Direct OpenTelemetry SDK calls for trace context propagation
+// Note: In production, this can be encapsulated as middleware/interceptor; here we demonstrate raw SDK usage
 
 package main
 
@@ -25,10 +25,10 @@ import (
 	"go_server/tracing"
 )
 
-// ==================== Trace 传播辅助类型 ====================
+// ==================== Trace Propagation Helper Types ====================
 
-// MetadataCarrier 实现 TextMapCarrier 接口，用于 gRPC metadata 的 trace 传播
-// 生产环境可封装为公共库，这里为演示 SDK 使用直接定义
+// MetadataCarrier implements TextMapCarrier interface for gRPC metadata trace propagation
+// In production, this can be encapsulated as a common library; here we define it directly for SDK demonstration
 type MetadataCarrier metadata.MD
 
 func (m MetadataCarrier) Get(key string) string {
@@ -51,7 +51,7 @@ func (m MetadataCarrier) Keys() []string {
 	return keys
 }
 
-// 服务配置
+// Service configuration
 const (
 	ServiceName        = "GoServer02"
 	Port               = ":8004"
@@ -63,14 +63,14 @@ var tracer trace.Tracer
 
 // ==================== HTTP Handler ====================
 
-// RequestPayload 请求体结构
+// RequestPayload defines the request body structure
 type RequestPayload struct {
 	Message     string `json:"message,omitempty"`
 	FromService string `json:"from_service,omitempty"`
 	Timestamp   string `json:"timestamp,omitempty"`
 }
 
-// ResponsePayload 响应体结构
+// ResponsePayload defines the response body structure
 type ResponsePayload struct {
 	Service            string          `json:"service"`
 	TraceID            string          `json:"trace_id"`
@@ -82,31 +82,31 @@ type ResponsePayload struct {
 	Error              string          `json:"error,omitempty"`
 }
 
-// callHandler 处理来自 server01 的 HTTP 请求
+// callHandler handles HTTP requests from server01
 func callHandler(w http.ResponseWriter, r *http.Request) {
-	// ===== 从请求头中提取 trace 上下文 =====
+	// ===== Extract trace context from request headers =====
 	ctx := otel.GetTextMapPropagator().Extract(r.Context(), propagation.HeaderCarrier(r.Header))
 
-	// ===== 手动创建 span（服务入口插桩） =====
+	// ===== Manually create span (service entry instrumentation) =====
 	ctx, span := tracer.Start(ctx, fmt.Sprintf("%s_HandleRequest", ServiceName))
 	defer span.End()
 
-	// 解析请求体
+	// Parse request body
 	var payload RequestPayload
 	if r.Body != nil {
 		body, _ := io.ReadAll(r.Body)
 		json.Unmarshal(body, &payload)
 	}
 
-	// 获取当前 span 的 trace 信息
+	// Get trace info from current span
 	spanCtx := span.SpanContext()
 	traceID := spanCtx.TraceID().String()
 	spanID := spanCtx.SpanID().String()
 
-	log.Printf("[%s] 收到请求: %+v", ServiceName, payload)
+	log.Printf("[%s] Received request: %+v", ServiceName, payload)
 	log.Printf("[%s] TraceID: %s, SpanID: %s", ServiceName, traceID, spanID)
 
-	// ===== 调用 server03 (gRPC) =====
+	// ===== Call server03 (gRPC) =====
 	downstreamResp, err := callServer03GRPC(ctx, &payload)
 	if err != nil {
 		span.SetStatus(codes.Error, err.Error())
@@ -118,62 +118,62 @@ func callHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 设置 span 成功状态
+	// Set span success status
 	span.SetStatus(codes.Ok, "success")
 
 	writeJSONResponse(w, http.StatusOK, &ResponsePayload{
 		Service:            ServiceName,
 		TraceID:            traceID,
 		SpanID:             spanID,
-		Message:            fmt.Sprintf("处理完成 from %s", ServiceName),
+		Message:            fmt.Sprintf("Processing completed from %s", ServiceName),
 		Received:           &payload,
 		DownstreamResponse: downstreamResp,
 		Timestamp:          time.Now().Format(time.RFC3339),
 	})
 }
 
-// callServer03GRPC 通过 gRPC 调用 server03
+// callServer03GRPC calls server03 via gRPC
 func callServer03GRPC(ctx context.Context, payload *RequestPayload) (json.RawMessage, error) {
-	log.Printf("[%s] 调用 Server03 (gRPC): %s", ServiceName, Server03GRPCAddr)
+	log.Printf("[%s] Calling Server03 (gRPC): %s", ServiceName, Server03GRPCAddr)
 
-	// 创建 gRPC 连接
+	// Create gRPC connection
 	conn, err := grpc.Dial(
 		Server03GRPCAddr,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 	)
 	if err != nil {
-		log.Printf("[%s] 创建 gRPC 连接失败: %s", ServiceName, err.Error())
+		log.Printf("[%s] Failed to create gRPC connection: %s", ServiceName, err.Error())
 		return json.RawMessage(`{"error": "` + err.Error() + `"}`), nil
 	}
 	defer conn.Close()
 
-	// 创建 gRPC 客户端
+	// Create gRPC client
 	client := pb.NewTraceServiceClient(conn)
 
-	// ===== 手动注入 trace 上下文到 gRPC metadata =====
-	// 关键 SDK 调用：otel.GetTextMapPropagator().Inject()
-	// 将当前 ctx 中的 trace 信息注入到 metadata，实现跨服务传播
+	// ===== Manually inject trace context into gRPC metadata =====
+	// Key SDK call: otel.GetTextMapPropagator().Inject()
+	// Inject trace info from current ctx into metadata for cross-service propagation
 	md := metadata.MD{}
 	otel.GetTextMapPropagator().Inject(ctx, MetadataCarrier(md))
 	ctx = metadata.NewOutgoingContext(ctx, md)
 
-	log.Printf("[%s] 手动注入 trace 到 metadata: traceparent=%s", ServiceName, md.Get("traceparent"))
+	log.Printf("[%s] Manually injected trace into metadata: traceparent=%s", ServiceName, md.Get("traceparent"))
 
-	// 构建请求
+	// Build request
 	req := &pb.ProcessRequest{
 		Message:     payload.Message,
 		FromService: ServiceName,
 		Timestamp:   payload.Timestamp,
 	}
 
-	// 发起 gRPC 调用（trace 上下文通过 metadata 传递）
+	// Make gRPC call (trace context passed via metadata)
 	resp, err := client.Process(ctx, req)
 	if err != nil {
-		log.Printf("[%s] 调用 Server03 失败: %s", ServiceName, err.Error())
+		log.Printf("[%s] Failed to call Server03: %s", ServiceName, err.Error())
 		return json.RawMessage(`{"error": "` + err.Error() + `"}`), nil
 	}
 
-	// 构建响应
+	// Build response
 	respData := map[string]interface{}{
 		"service":   resp.Service,
 		"trace_id":  resp.TraceId,
@@ -183,18 +183,18 @@ func callServer03GRPC(ctx context.Context, payload *RequestPayload) (json.RawMes
 	}
 	respJSON, _ := json.Marshal(respData)
 
-	log.Printf("[%s] Server03 响应: %s", ServiceName, string(respJSON))
+	log.Printf("[%s] Server03 response: %s", ServiceName, string(respJSON))
 	return respJSON, nil
 }
 
-// writeJSONResponse 写入 JSON 响应
+// writeJSONResponse writes JSON response
 func writeJSONResponse(w http.ResponseWriter, statusCode int, data interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(statusCode)
 	json.NewEncoder(w).Encode(data)
 }
 
-// corsMiddleware CORS 中间件
+// corsMiddleware is the CORS middleware
 func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
@@ -213,25 +213,25 @@ func corsMiddleware(next http.Handler) http.Handler {
 func main() {
 	ctx := context.Background()
 
-	// 初始化 OpenTelemetry
+	// Initialize OpenTelemetry
 	result, err := tracing.InitTracer(ctx, tracing.Config{
 		ServiceName:        ServiceName,
 		JaegerGRPCEndpoint: JaegerGRPCEndpoint,
 	})
 	if err != nil {
-		log.Fatalf("初始化 Tracer 失败: %v", err)
+		log.Fatalf("Failed to initialize Tracer: %v", err)
 	}
 	tracer = result.Tracer
 	defer result.TracerProvider.Shutdown(ctx)
 
-	// 设置路由
+	// Set up routes
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/call", callHandler)
-	// 启动服务
-	log.Printf("[%s] 服务启动在 http://localhost%s", ServiceName, Port)
-	log.Printf("[%s] API 接口: POST http://localhost%s/api/call", ServiceName, Port)
+	// Start service
+	log.Printf("[%s] Service started at http://localhost%s", ServiceName, Port)
+	log.Printf("[%s] API endpoint: POST http://localhost%s/api/call", ServiceName, Port)
 
 	if err := http.ListenAndServe(Port, corsMiddleware(mux)); err != nil {
-		log.Fatalf("服务启动失败: %v", err)
+		log.Fatalf("Failed to start service: %v", err)
 	}
 }

@@ -1,65 +1,65 @@
-# Go Server03 - gRPC 服务 OpenTelemetry 手动插桩
+# Go Server03 - gRPC Service OpenTelemetry Manual Instrumentation
 
-基于 Go gRPC 实现的服务，作为链路终点，演示 OpenTelemetry SDK 手动插桩。
+A Go gRPC service that serves as the chain endpoint, demonstrating OpenTelemetry SDK manual instrumentation.
 
-> **说明**：本示例直接在业务代码中调用 SDK，目的是清晰展示 OpenTelemetry 的核心 API 用法。生产环境中可将这些逻辑封装为中间件/拦截器以复用。
+> **Note**: This example directly calls SDK in business code to clearly demonstrate OpenTelemetry core API usage. In production, consider encapsulating this logic into middleware/interceptors for reuse.
 
-> **采样率**：本项目所有服务均配置 **100% 采样率**（`AlwaysSample`），无论测试环境还是生产环境都确保每条 trace 完整记录，便于问题排查和全链路分析。
+> **Sampling Rate**: All services in this project are configured with **100% sampling rate** (`AlwaysSample`) to ensure complete trace recording in both test and production environments, facilitating issue troubleshooting and full-chain analysis.
 
-## 运行方式
+## Running
 
-### 1. 下载依赖
+### 1. Download Dependencies
 
 ```bash
 cd go_server
 go mod tidy
 ```
 
-### 2. 启动服务
+### 2. Start Service
 
 ```bash
 cd go_server/server03
 go run main.go
 ```
 
-服务将在 `localhost:8005` 启动（gRPC）。
+Service will start at `localhost:8005` (gRPC).
 
-## 核心依赖说明
+## Core Dependencies
 
-| 依赖包                                                          | 用途               |
-| --------------------------------------------------------------- | ------------------ |
-| go.opentelemetry.io/otel                                        | OpenTelemetry API  |
-| go.opentelemetry.io/otel/sdk                                    | OpenTelemetry SDK  |
-| go.opentelemetry.io/otel/trace                                  | Trace API          |
-| go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc | OTLP gRPC Exporter |
-| google.golang.org/grpc                                          | gRPC 服务端        |
-| google.golang.org/protobuf                                      | Protocol Buffers   |
+| Package                                                         | Purpose              |
+| --------------------------------------------------------------- | -------------------- |
+| go.opentelemetry.io/otel                                        | OpenTelemetry API    |
+| go.opentelemetry.io/otel/sdk                                    | OpenTelemetry SDK    |
+| go.opentelemetry.io/otel/trace                                  | Trace API            |
+| go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc | OTLP gRPC Exporter   |
+| google.golang.org/grpc                                          | gRPC server          |
+| google.golang.org/protobuf                                      | Protocol Buffers     |
 
-## 手动插桩关键点
+## Manual Instrumentation Key Points
 
-### 1. gRPC 入口：从 metadata 提取上游 trace 上下文
+### 1. gRPC Entry: Extract Upstream Trace Context from Metadata
 
 ```go
 func (s *traceServer) Process(ctx context.Context, req *pb.ProcessRequest) (*pb.ProcessResponse, error) {
-    // ===== 关键 SDK 调用：从 gRPC metadata 提取 trace 上下文 =====
+    // ===== Key SDK call: Extract trace context from gRPC metadata =====
     md, ok := metadata.FromIncomingContext(ctx)
     if ok {
         ctx = otel.GetTextMapPropagator().Extract(ctx, MetadataCarrier(md))
     }
 
-    // 手动创建 span（此 span 会自动成为上游 span 的子 span）
+    // Manually create span (this span automatically becomes child of upstream span)
     ctx, span := tracer.Start(ctx, "GoServer03_Process")
     defer span.End()
   
-    // 业务逻辑...
+    // Business logic...
     span.SetStatus(codes.Ok, "success")
 }
 ```
 
-### 2. MetadataCarrier：适配 gRPC metadata
+### 2. MetadataCarrier: Adapter for gRPC Metadata
 
 ```go
-// 实现 TextMapCarrier 接口，用于 gRPC metadata 的 trace 传播
+// Implements TextMapCarrier interface for gRPC metadata trace propagation
 type MetadataCarrier metadata.MD
 
 func (m MetadataCarrier) Get(key string) string {
@@ -83,38 +83,38 @@ func (m MetadataCarrier) Keys() []string {
 }
 ```
 
-## 关键 SDK 方法说明
+## Key SDK Method Reference
 
-| SDK 方法                                              | 用途                               | 使用场景               |
-| ----------------------------------------------------- | ---------------------------------- | ---------------------- |
-| `metadata.FromIncomingContext(ctx)`                 | 获取 gRPC 请求的 metadata          | gRPC 服务端入口        |
-| `otel.GetTextMapPropagator().Extract(ctx, carrier)` | 从 carrier 提取 trace 上下文到 ctx | 服务入口（接收请求时） |
-| `tracer.Start(ctx, spanName)`                       | 创建新的 span                      | 每个需要追踪的操作     |
-| `span.SetStatus(codes.Ok, "msg")`                   | 设置 span 状态                     | 操作完成时             |
+| SDK Method                                            | Purpose                                   | Use Case                    |
+| ----------------------------------------------------- | ----------------------------------------- | --------------------------- |
+| `metadata.FromIncomingContext(ctx)`                 | Get gRPC request metadata                 | gRPC server entry           |
+| `otel.GetTextMapPropagator().Extract(ctx, carrier)` | Extract trace context from carrier to ctx | Service entry (receiving)   |
+| `tracer.Start(ctx, spanName)`                       | Create new span                           | Each operation to trace     |
+| `span.SetStatus(codes.Ok, "msg")`                   | Set span status                           | On operation completion     |
 
-## 生产环境建议
+## Production Recommendations
 
-本示例直接在业务代码中调用 SDK，适合学习理解。生产环境建议：
+This example directly calls SDK in business code, suitable for learning. For production:
 
-1. **封装为拦截器**：将 Extract 逻辑封装为 gRPC 服务端拦截器
-2. **本次需求不建议使用 otelgrpc**：`go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc` 提供的开箱即用的拦截器，因为会自动为所有请求注册一个span。
+1. **Encapsulate as Interceptors**: Wrap Extract logic into gRPC server interceptors
+2. **Not recommended to use otelgrpc for this requirement**: The `go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc` package provides ready-to-use interceptors, but it automatically registers a span for all requests.
 
-## 生成 gRPC 代码
+## Generate gRPC Code
 
-如需重新生成 protobuf 代码：
+To regenerate protobuf code:
 
 ```bash
 cd go_server/server03/proto
 protoc --go_out=. --go_opt=paths=source_relative --go-grpc_out=. --go-grpc_opt=paths=source_relative trace.proto
 ```
 
-## gRPC 接口
+## gRPC Interface
 
 ### TraceService.Process
 
-处理来自 server02 的 gRPC 请求，作为链路终点。
+Handles gRPC requests from server02, serves as chain endpoint.
 
-**请求消息：**
+**Request Message:**
 
 ```protobuf
 message ProcessRequest {
@@ -124,7 +124,7 @@ message ProcessRequest {
 }
 ```
 
-**响应消息：**
+**Response Message:**
 
 ```protobuf
 message ProcessResponse {
@@ -137,7 +137,7 @@ message ProcessResponse {
 }
 ```
 
-## 调用链路
+## Call Chain
 
 ```
 client
@@ -149,17 +149,17 @@ nodejs_server
 go_server/server01
     ↓
 go_server/server02
-    ↓ gRPC TraceService.Process (trace 通过 metadata 自动传递)
-GoServer03 (本服务 - 链路终点)
+    ↓ gRPC TraceService.Process (trace propagates via metadata automatically)
+GoServer03 (This Service - Chain Endpoint)
 ```
 
-## 链路终点说明
+## Chain Endpoint Notes
 
-本服务是整个调用链路的终点，不再调用下游服务。收到请求后：
+This service is the endpoint of the entire call chain, no downstream services are called. Upon receiving a request:
 
-1. otelgrpc 拦截器自动从 metadata 提取 trace 上下文
-2. 创建业务 span
-3. 执行业务逻辑
-4. 返回响应给上游服务
+1. otelgrpc interceptor automatically extracts trace context from metadata
+2. Creates business span
+3. Executes business logic
+4. Returns response to upstream service
 
-所有 span 数据都会发送到 Jaeger，可以在 Jaeger UI 中看到完整的调用链路。
+All span data is sent to Jaeger, where you can view the complete call chain in Jaeger UI.

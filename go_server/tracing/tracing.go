@@ -1,5 +1,5 @@
-// Package tracing 提供 OpenTelemetry 手动初始化的共享实现
-// 核心约束：禁用 OpenTelemetry 全局自动注册，仅手动插桩
+// Package tracing provides shared implementation for OpenTelemetry manual initialization
+// Core constraint: Disable OpenTelemetry global auto-registration, use manual instrumentation only
 
 package tracing
 
@@ -19,21 +19,21 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
-// Config 包含初始化 Tracer 所需的配置
+// Config contains the configuration required to initialize Tracer
 type Config struct {
 	ServiceName        string
 	JaegerGRPCEndpoint string
 }
 
-// InitResult 包含初始化结果
+// InitResult contains the initialization result
 type InitResult struct {
 	TracerProvider *sdktrace.TracerProvider
 	Tracer         trace.Tracer
 }
 
-// InitTracer 手动初始化 OpenTelemetry Tracer
+// InitTracer manually initializes OpenTelemetry Tracer
 func InitTracer(ctx context.Context, cfg Config) (*InitResult, error) {
-	// ===== 创建 gRPC 连接到 Jaeger Collector =====
+	// ===== Create gRPC connection to Jaeger Collector =====
 	conn, err := grpc.Dial(
 		cfg.JaegerGRPCEndpoint,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -42,13 +42,13 @@ func InitTracer(ctx context.Context, cfg Config) (*InitResult, error) {
 		return nil, fmt.Errorf("failed to create gRPC connection: %w", err)
 	}
 
-	// ===== 创建 OTLP gRPC Exporter =====
+	// ===== Create OTLP gRPC Exporter =====
 	exporter, err := otlptracegrpc.New(ctx, otlptracegrpc.WithGRPCConn(conn))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create exporter: %w", err)
 	}
 
-	// ===== 创建 Resource =====
+	// ===== Create Resource =====
 	res, err := resource.New(ctx,
 		resource.WithAttributes(
 			semconv.ServiceName(cfg.ServiceName),
@@ -58,28 +58,28 @@ func InitTracer(ctx context.Context, cfg Config) (*InitResult, error) {
 		return nil, fmt.Errorf("failed to create resource: %w", err)
 	}
 
-	// ===== 创建 TracerProvider =====
+	// ===== Create TracerProvider =====
 	tp := sdktrace.NewTracerProvider(
 		sdktrace.WithBatcher(exporter),
 		sdktrace.WithResource(res),
-		// 采样率设置为 100%（AlwaysSample）
-		// 无论测试环境还是生产环境都确保每条 trace 完整记录，便于问题排查和全链路分析
+		// Set sampling rate to 100% (AlwaysSample)
+		// Ensures complete trace recording in both test and production environments for troubleshooting and full-chain analysis
 		sdktrace.WithSampler(sdktrace.AlwaysSample()),
 	)
 
-	// ===== 设置全局 TracerProvider =====
+	// ===== Set global TracerProvider =====
 	otel.SetTracerProvider(tp)
 
-	// ===== 设置全局 Propagator（W3C TraceContext + Baggage） =====
+	// ===== Set global Propagator (W3C TraceContext + Baggage) =====
 	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
 		propagation.TraceContext{},
 		propagation.Baggage{},
 	))
 
-	// ===== 获取 Tracer 实例 =====
+	// ===== Get Tracer instance =====
 	tracer := tp.Tracer(cfg.ServiceName)
 
-	log.Printf("[OpenTelemetry] 手动初始化完成，服务名: %s", cfg.ServiceName)
+	log.Printf("[OpenTelemetry] Manual initialization completed, service name: %s", cfg.ServiceName)
 
 	return &InitResult{
 		TracerProvider: tp,
