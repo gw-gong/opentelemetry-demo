@@ -14,80 +14,22 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
 	"go.opentelemetry.io/otel/propagation"
-	"go.opentelemetry.io/otel/sdk/resource"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	semconv "go.opentelemetry.io/otel/semconv/v1.21.0"
 	"go.opentelemetry.io/otel/trace"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
+
+	"go_server/tracing"
 )
 
 // 服务配置
 const (
-	ServiceName      = "GoServer01"
-	Port             = ":8003"
-	Server02URL      = "http://localhost:8004/api/call"
+	ServiceName        = "GoServer01"
+	Port               = ":8003"
+	Server02URL        = "http://localhost:8004/api/call"
 	JaegerGRPCEndpoint = "10.251.179.31:4317"
 )
 
 var tracer trace.Tracer
-
-// ==================== OpenTelemetry 手动初始化 ====================
-
-func initTracer(ctx context.Context) (*sdktrace.TracerProvider, error) {
-	// ===== 手动创建 gRPC 连接到 Jaeger Collector =====
-	conn, err := grpc.Dial(
-		JaegerGRPCEndpoint,
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create gRPC connection: %w", err)
-	}
-
-	// ===== 手动创建 OTLP gRPC Exporter =====
-	exporter, err := otlptracegrpc.New(ctx, otlptracegrpc.WithGRPCConn(conn))
-	if err != nil {
-		return nil, fmt.Errorf("failed to create exporter: %w", err)
-	}
-
-	// ===== 手动创建 Resource =====
-	res, err := resource.New(ctx,
-		resource.WithAttributes(
-			semconv.ServiceName(ServiceName),
-			semconv.ServiceVersion("1.0.0"),
-			attribute.String("deployment.environment", "demo"),
-		),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create resource: %w", err)
-	}
-
-	// ===== 手动创建 TracerProvider =====
-	tp := sdktrace.NewTracerProvider(
-		sdktrace.WithBatcher(exporter),
-		sdktrace.WithResource(res),
-		sdktrace.WithSampler(sdktrace.AlwaysSample()),
-	)
-
-	// ===== 手动设置全局 TracerProvider =====
-	otel.SetTracerProvider(tp)
-
-	// ===== 手动设置全局 Propagator（W3C TraceContext + Baggage） =====
-	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
-		propagation.TraceContext{},
-		propagation.Baggage{},
-	))
-
-	// ===== 手动获取 Tracer 实例 =====
-	tracer = tp.Tracer(ServiceName)
-
-	log.Printf("[OpenTelemetry] 手动初始化完成，服务名: %s", ServiceName)
-	return tp, nil
-}
 
 // ==================== HTTP Handler ====================
 
@@ -116,15 +58,7 @@ func callHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := otel.GetTextMapPropagator().Extract(r.Context(), propagation.HeaderCarrier(r.Header))
 
 	// ===== 手动创建 span（服务入口插桩） =====
-	ctx, span := tracer.Start(ctx, fmt.Sprintf("%s_HandleRequest", ServiceName),
-		trace.WithSpanKind(trace.SpanKindServer),
-		trace.WithAttributes(
-			semconv.HTTPMethod(r.Method),
-			semconv.HTTPURL(r.URL.String()),
-			semconv.HTTPScheme(r.URL.Scheme),
-			attribute.String("component", "net/http"),
-		),
-	)
+	ctx, span := tracer.Start(ctx, fmt.Sprintf("%s_HandleRequest", ServiceName))
 	defer span.End()
 
 	// 解析请求体
@@ -146,7 +80,6 @@ func callHandler(w http.ResponseWriter, r *http.Request) {
 	downstreamResp, err := callServer02(ctx, &payload)
 	if err != nil {
 		span.SetStatus(codes.Error, err.Error())
-		span.RecordError(err)
 		writeJSONResponse(w, http.StatusInternalServerError, &ResponsePayload{
 			Service:   ServiceName,
 			Error:     err.Error(),
@@ -157,7 +90,6 @@ func callHandler(w http.ResponseWriter, r *http.Request) {
 
 	// 设置 span 成功状态
 	span.SetStatus(codes.Ok, "success")
-	span.SetAttributes(semconv.HTTPStatusCode(200))
 
 	writeJSONResponse(w, http.StatusOK, &ResponsePayload{
 		Service:            ServiceName,
@@ -172,17 +104,6 @@ func callHandler(w http.ResponseWriter, r *http.Request) {
 
 // callServer02 调用 server02
 func callServer02(ctx context.Context, payload *RequestPayload) (json.RawMessage, error) {
-	// ===== 手动创建 span（HTTP 调用插桩） =====
-	ctx, span := tracer.Start(ctx, fmt.Sprintf("%s_CallServer02", ServiceName),
-		trace.WithSpanKind(trace.SpanKindClient),
-		trace.WithAttributes(
-			semconv.HTTPMethod("POST"),
-			semconv.HTTPURL(Server02URL),
-			attribute.String("peer.service", "GoServer02"),
-		),
-	)
-	defer span.End()
-
 	// 构建请求体
 	reqBody := map[string]interface{}{
 		"message":      payload.Message,
@@ -209,18 +130,12 @@ func callServer02(ctx context.Context, payload *RequestPayload) (json.RawMessage
 	resp, err := client.Do(req)
 	if err != nil {
 		log.Printf("[%s] 调用 Server02 失败: %s", ServiceName, err.Error())
-		span.SetStatus(codes.Error, err.Error())
-		span.RecordError(err)
 		return json.RawMessage(`{"error": "` + err.Error() + `"}`), nil
 	}
 	defer resp.Body.Close()
 
 	// 读取响应
 	respBody, _ := io.ReadAll(resp.Body)
-
-	// 设置 span 成功状态
-	span.SetStatus(codes.Ok, "success")
-	span.SetAttributes(semconv.HTTPStatusCode(resp.StatusCode))
 
 	log.Printf("[%s] Server02 响应: %s", ServiceName, string(respBody))
 	return respBody, nil
@@ -253,12 +168,16 @@ func main() {
 	ctx := context.Background()
 
 	// 初始化 OpenTelemetry
-	tp, err := initTracer(ctx)
+	result, err := tracing.InitTracer(ctx, tracing.Config{
+		ServiceName:        ServiceName,
+		JaegerGRPCEndpoint: JaegerGRPCEndpoint,
+	})
 	if err != nil {
 		log.Fatalf("初始化 Tracer 失败: %v", err)
 	}
+	tracer = result.Tracer
 	defer func() {
-		if err := tp.Shutdown(ctx); err != nil {
+		if err := result.TracerProvider.Shutdown(ctx); err != nil {
 			log.Printf("关闭 TracerProvider 失败: %v", err)
 		}
 	}()
@@ -266,13 +185,6 @@ func main() {
 	// 设置路由
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/call", callHandler)
-	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		writeJSONResponse(w, http.StatusOK, map[string]string{
-			"status":  "ok",
-			"service": ServiceName,
-		})
-	})
-
 	// 启动服务
 	log.Printf("[%s] 服务启动在 http://localhost%s", ServiceName, Port)
 	log.Printf("[%s] API 接口: POST http://localhost%s/api/call", ServiceName, Port)

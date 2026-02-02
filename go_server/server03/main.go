@@ -1,5 +1,6 @@
 // Go gRPC 服务03（链路终点）
-// 核心约束：禁用 OpenTelemetry 全局自动注册，仅手动插桩
+// 手动插桩演示：直接调用 OpenTelemetry SDK 进行 trace 上下文传播
+// 注意：生产环境可封装为中间件/拦截器，这里为演示 SDK 使用不做封装
 
 package main
 
@@ -11,98 +12,31 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
-	"go.opentelemetry.io/otel/propagation"
-	"go.opentelemetry.io/otel/sdk/resource"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	semconv "go.opentelemetry.io/otel/semconv/v1.21.0"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 
 	pb "go_server/server03/proto"
+	"go_server/tracing"
 )
 
-// 服务配置
-const (
-	ServiceName        = "GoServer03"
-	Port               = ":8005"
-	JaegerGRPCEndpoint = "10.251.179.31:4317"
-)
+// ==================== Trace 传播辅助类型 ====================
 
-var tracer trace.Tracer
-
-// ==================== OpenTelemetry 手动初始化 ====================
-
-func initTracer(ctx context.Context) (*sdktrace.TracerProvider, error) {
-	// ===== 手动创建 gRPC 连接到 Jaeger Collector =====
-	conn, err := grpc.Dial(
-		JaegerGRPCEndpoint,
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create gRPC connection: %w", err)
-	}
-
-	// ===== 手动创建 OTLP gRPC Exporter =====
-	exporter, err := otlptracegrpc.New(ctx, otlptracegrpc.WithGRPCConn(conn))
-	if err != nil {
-		return nil, fmt.Errorf("failed to create exporter: %w", err)
-	}
-
-	// ===== 手动创建 Resource =====
-	res, err := resource.New(ctx,
-		resource.WithAttributes(
-			semconv.ServiceName(ServiceName),
-			semconv.ServiceVersion("1.0.0"),
-			attribute.String("deployment.environment", "demo"),
-		),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create resource: %w", err)
-	}
-
-	// ===== 手动创建 TracerProvider =====
-	tp := sdktrace.NewTracerProvider(
-		sdktrace.WithBatcher(exporter),
-		sdktrace.WithResource(res),
-		sdktrace.WithSampler(sdktrace.AlwaysSample()),
-	)
-
-	// ===== 手动设置全局 TracerProvider =====
-	otel.SetTracerProvider(tp)
-
-	// ===== 手动设置全局 Propagator（W3C TraceContext + Baggage） =====
-	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
-		propagation.TraceContext{},
-		propagation.Baggage{},
-	))
-
-	// ===== 手动获取 Tracer 实例 =====
-	tracer = tp.Tracer(ServiceName)
-
-	log.Printf("[OpenTelemetry] 手动初始化完成，服务名: %s", ServiceName)
-	return tp, nil
-}
-
-// ==================== gRPC 服务实现 ====================
-
-// traceServer 实现 TraceServiceServer 接口
-type traceServer struct {
-	pb.UnimplementedTraceServiceServer
-}
-
-// MetadataCarrier 用于 trace 上下文提取的 carrier
-type MetadataCarrier map[string]string
+// MetadataCarrier 实现 TextMapCarrier 接口，用于 gRPC metadata 的 trace 传播
+// 生产环境可封装为公共库，这里为演示 SDK 使用直接定义
+type MetadataCarrier metadata.MD
 
 func (m MetadataCarrier) Get(key string) string {
-	return m[key]
+	vals := metadata.MD(m).Get(key)
+	if len(vals) > 0 {
+		return vals[0]
+	}
+	return ""
 }
 
 func (m MetadataCarrier) Set(key, value string) {
-	m[key] = value
+	metadata.MD(m).Set(key, value)
 }
 
 func (m MetadataCarrier) Keys() []string {
@@ -113,27 +47,35 @@ func (m MetadataCarrier) Keys() []string {
 	return keys
 }
 
+// 服务配置
+const (
+	ServiceName        = "GoServer03"
+	Port               = ":8005"
+	JaegerGRPCEndpoint = "10.251.179.31:4317"
+)
+
+var tracer trace.Tracer
+
+// ==================== gRPC 服务实现 ====================
+
+// traceServer 实现 TraceServiceServer 接口
+type traceServer struct {
+	pb.UnimplementedTraceServiceServer
+}
+
 // Process 处理来自 server02 的 gRPC 请求
 func (s *traceServer) Process(ctx context.Context, req *pb.ProcessRequest) (*pb.ProcessResponse, error) {
-	// ===== 从请求参数中提取 trace 上下文 =====
-	carrier := MetadataCarrier{
-		"traceparent": req.Traceparent,
-		"tracestate":  req.Tracestate,
+	// ===== 手动从 gRPC metadata 中提取 trace 上下文 =====
+	// 关键 SDK 调用：otel.GetTextMapPropagator().Extract()
+	// 从 metadata 中提取 trace 信息，注入到 ctx，实现跨服务链路关联
+	md, ok := metadata.FromIncomingContext(ctx)
+	if ok {
+		ctx = otel.GetTextMapPropagator().Extract(ctx, MetadataCarrier(md))
+		log.Printf("[%s] 手动提取 trace 从 metadata: traceparent=%s", ServiceName, md.Get("traceparent"))
 	}
-	ctx = otel.GetTextMapPropagator().Extract(ctx, carrier)
 
-	// ===== 手动创建 span（服务入口插桩） =====
-	ctx, span := tracer.Start(ctx, fmt.Sprintf("%s_Process", ServiceName),
-		trace.WithSpanKind(trace.SpanKindServer),
-		trace.WithAttributes(
-			attribute.String("rpc.system", "grpc"),
-			attribute.String("rpc.service", "TraceService"),
-			attribute.String("rpc.method", "Process"),
-			attribute.String("component", "grpc-server"),
-			attribute.String("request.from_service", req.FromService),
-			attribute.String("request.message", req.Message),
-		),
-	)
+	// ===== 手动创建业务 span =====
+	ctx, span := tracer.Start(ctx, fmt.Sprintf("%s_Process", ServiceName))
 	defer span.End()
 
 	// 获取当前 span 的 trace 信息
@@ -143,7 +85,6 @@ func (s *traceServer) Process(ctx context.Context, req *pb.ProcessRequest) (*pb.
 
 	log.Printf("[%s] 收到 gRPC 请求: message=%s, from_service=%s", ServiceName, req.Message, req.FromService)
 	log.Printf("[%s] TraceID: %s, SpanID: %s", ServiceName, traceID, spanID)
-	log.Printf("[%s] 收到 traceparent: %s", ServiceName, req.Traceparent)
 
 	// ===== 模拟业务处理 =====
 	processResult := processBusinessLogic(ctx, req)
@@ -163,21 +104,9 @@ func (s *traceServer) Process(ctx context.Context, req *pb.ProcessRequest) (*pb.
 }
 
 // processBusinessLogic 模拟业务处理逻辑
-func processBusinessLogic(ctx context.Context, req *pb.ProcessRequest) string {
-	// ===== 手动创建 span（业务处理插桩） =====
-	_, span := tracer.Start(ctx, fmt.Sprintf("%s_BusinessLogic", ServiceName),
-		trace.WithSpanKind(trace.SpanKindInternal),
-		trace.WithAttributes(
-			attribute.String("business.operation", "process_request"),
-		),
-	)
-	defer span.End()
-
+func processBusinessLogic(_ context.Context, req *pb.ProcessRequest) string {
 	// 模拟一些处理时间
 	time.Sleep(10 * time.Millisecond)
-
-	// 设置 span 成功状态
-	span.SetStatus(codes.Ok, "success")
 
 	return fmt.Sprintf("已处理来自 %s 的消息: %s", req.FromService, req.Message)
 }
@@ -186,15 +115,15 @@ func main() {
 	ctx := context.Background()
 
 	// 初始化 OpenTelemetry
-	tp, err := initTracer(ctx)
+	result, err := tracing.InitTracer(ctx, tracing.Config{
+		ServiceName:        ServiceName,
+		JaegerGRPCEndpoint: JaegerGRPCEndpoint,
+	})
 	if err != nil {
 		log.Fatalf("初始化 Tracer 失败: %v", err)
 	}
-	defer func() {
-		if err := tp.Shutdown(ctx); err != nil {
-			log.Printf("关闭 TracerProvider 失败: %v", err)
-		}
-	}()
+	tracer = result.Tracer
+	defer result.TracerProvider.Shutdown(ctx)
 
 	// 创建 TCP 监听器
 	lis, err := net.Listen("tcp", Port)
@@ -202,7 +131,7 @@ func main() {
 		log.Fatalf("监听端口失败: %v", err)
 	}
 
-	// 创建 gRPC 服务器
+	// 创建 gRPC 服务器（不使用拦截器，在业务代码中手动处理 trace）
 	grpcServer := grpc.NewServer()
 
 	// 注册服务

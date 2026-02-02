@@ -1,4 +1,4 @@
-module go_server/server03
+module go_server
 
 go 1.21
 

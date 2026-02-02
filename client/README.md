@@ -1,133 +1,231 @@
-# Client - React 前端 OpenTelemetry 手动插桩
+# Client - React 前端 OpenTelemetry 官方 SDK 手动插桩
 
-基于纯 HTML + CDN 引入 React 和 OpenTelemetry，实现前端手动插桩链路追踪。
+基于 **Vite + React + OpenTelemetry 官方 SDK**，实现前端手动插桩链路追踪。
+
+> **采样率**：本项目所有服务均配置 **100% 采样率**（`AlwaysSample`），确保每条 trace 完整记录，便于问题排查和全链路分析。
+
+## 特点
+
+- **官方 SDK**：使用 OpenTelemetry 官方 JavaScript SDK（通过 npm 安装）
+- **纯手动插桩**：不启用任何自动插桩，完全控制 span 的创建和生命周期
+- **现代化构建**：使用 Vite 构建，支持热更新和生产优化
+- **自定义标签**：支持业务自定义 OTel 标签，包含数据脱敏处理
+
+## 项目结构
+
+```
+client/
+├── index.html          # HTML 入口文件
+├── package.json        # 依赖配置
+├── vite.config.js      # Vite 配置
+├── src/
+│   ├── main.jsx        # 应用入口
+│   ├── App.jsx         # React 主组件
+│   ├── App.css         # 样式文件
+│   └── tracing.js      # OpenTelemetry 初始化模块
+└── README.md
+```
 
 ## 运行方式
 
-### 方式一：直接打开
-
-直接用浏览器打开 `index.html` 文件即可。
-
-### 方式二：使用静态服务器（推荐）
+### 1. 安装依赖
 
 ```bash
-# 使用 Python 内置服务器
-python -m http.server 8000
+cd client
+npm install
+```
 
-# 或使用 Node.js 的 http-server
-npx http-server -p 8000
+### 2. 启动开发服务器
 
-# 然后访问 http://localhost:8000
+```bash
+npm run dev
+```
+
+访问 http://localhost:8000
+
+### 3. 生产构建（可选）
+
+```bash
+npm run build
+npm run preview
 ```
 
 ## 核心依赖说明
 
-所有依赖通过 CDN 引入，无需 npm/yarn 安装：
-
-| 依赖包 | 版本 | 用途 |
-|-------|------|------|
-| react | 18.x | React 核心库 |
-| react-dom | 18.x | React DOM 渲染 |
-| @babel/standalone | latest | 浏览器端 JSX 转换 |
-| @opentelemetry/api | 1.7.0 | OpenTelemetry API |
-| @opentelemetry/sdk-trace-web | 1.20.0 | Web TracerProvider |
-| @opentelemetry/sdk-trace-base | 1.20.0 | Trace SDK 基础 |
-| @opentelemetry/resources | 1.20.0 | Resource 定义 |
-| @opentelemetry/exporter-trace-otlp-http | 0.47.0 | OTLP HTTP Exporter |
-| @opentelemetry/context-zone | 1.20.0 | Zone.js 上下文管理 |
+| 依赖包                                  | 版本   | 用途                   |
+| --------------------------------------- | ------ | ---------------------- |
+| react                                   | 18.x   | React 核心库           |
+| react-dom                               | 18.x   | React DOM 渲染         |
+| @opentelemetry/api                      | 1.7.0  | OpenTelemetry 核心 API |
+| @opentelemetry/sdk-trace-web            | 1.21.0 | Web TracerProvider     |
+| @opentelemetry/sdk-trace-base           | 1.21.0 | Trace SDK 基础模块     |
+| @opentelemetry/resources                | 1.21.0 | Resource 定义          |
+| @opentelemetry/semantic-conventions     | 1.21.0 | 语义约定（属性名标准） |
+| @opentelemetry/exporter-trace-otlp-http | 0.48.0 | OTLP HTTP Exporter     |
+| @opentelemetry/context-zone             | 1.21.0 | 异步上下文管理         |
 
 ## 手动插桩关键点
 
-### 1. 手动初始化 TracerProvider（禁用自动注册）
+### 1. 初始化 TracerProvider（src/tracing.js）
 
 ```javascript
-// 手动创建 Resource
+import { trace, SpanStatusCode, SpanKind } from '@opentelemetry/api';
+import { WebTracerProvider } from '@opentelemetry/sdk-trace-web';
+import { SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
+import { Resource } from '@opentelemetry/resources';
+import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions';
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
+import { ZoneContextManager } from '@opentelemetry/context-zone';
+
+// 创建 Resource（定义服务名等元信息）
 const resource = new Resource({
-    'service.name': 'Client',
-    'service.version': '1.0.0'
+    [ATTR_SERVICE_NAME]: 'Client',
+    [ATTR_SERVICE_VERSION]: '1.0.0',
 });
 
-// 手动创建 Exporter
+// 创建 OTLP HTTP 导出器（发送到 Jaeger）
 const exporter = new OTLPTraceExporter({
-    url: 'http://10.251.179.31:4318/v1/traces'
+    url: 'http://localhost:3000/proxy/v1/traces',
 });
 
-// 手动创建 TracerProvider
-const tracerProvider = new WebTracerProvider({ resource });
-tracerProvider.addSpanProcessor(new SimpleSpanProcessor(exporter));
+// 创建 TracerProvider（不注册任何自动插桩！）
+const provider = new WebTracerProvider({ 
+    resource,
+    spanProcessors: [new SimpleSpanProcessor(exporter)]
+});
 
-// 手动注册（仅用于获取 tracer，不开启自动插桩）
-tracerProvider.register({
+// 注册 provider，使用 ZoneContextManager 支持异步上下文传播
+provider.register({
     contextManager: new ZoneContextManager()
 });
 
-// 手动获取 Tracer
-const tracer = trace.getTracer('Client', '1.0.0');
+// 获取 Tracer 实例
+export const tracer = trace.getTracer('Client', '1.0.0');
 ```
 
-### 2. 点击触发时手动创建 Span
+### 2. 手动创建 Span（完全控制生命周期）
 
 ```javascript
+import { tracer, SpanStatusCode, SpanKind, config } from './tracing';
+
 const handleClick = async () => {
-    // 手动创建 span（点击触发时插桩）
+    // 使用官方 SDK API 手动创建 span
     const span = tracer.startSpan('Client_TriggerRequest', {
         kind: SpanKind.CLIENT,
         attributes: {
-            'http.method': 'POST',
-            'http.url': PYTHON_SERVER_URL
+            // 自定义 OTel 标签
+            'custom.seatalk.user.id': MOCK_CUSTOM_TAGS.seatalkUserId,
+            'custom.spark.conversation.id': desensitizedConversationId
         }
     });
-    
+  
     try {
         // 业务逻辑...
+        span.setAttribute('http.status_code', 200);
         span.setStatus({ code: SpanStatusCode.OK });
     } catch (error) {
         span.setStatus({ code: SpanStatusCode.ERROR, message: error.message });
         span.recordException(error);
     } finally {
-        span.end();  // 手动结束 span
+        span.end();  // 手动结束 span，SDK 自动处理导出
     }
 };
 ```
 
-### 3. HTTP 请求链路传递
+### 3. 手动注入 traceparent（W3C Trace Context）
 
 ```javascript
-// 构建 W3C Trace Context 格式的 traceparent
+// 从 span 获取 context
 const spanContext = span.spanContext();
-const traceparent = `00-${spanContext.traceId}-${spanContext.spanId}-01`;
+const traceFlags = spanContext.traceFlags.toString(16).padStart(2, '0');
 
-// 在 fetch 请求头中注入 traceparent
+// 构建 W3C Trace Context 格式的 traceparent
+// 格式: {version}-{traceId}-{spanId}-{traceFlags}
+const traceparent = `00-${spanContext.traceId}-${spanContext.spanId}-${traceFlags}`;
+
+// 在 fetch 请求头中手动注入 traceparent
 fetch(url, {
     headers: {
-        'traceparent': traceparent
+        'Content-Type': 'application/json',
+        'traceparent': traceparent  // 手动注入，而非自动插桩
     }
 });
 ```
 
-## 性能说明
+### 4. 自定义 OTel 标签
 
-### 禁用全局自动插桩的原因
+本项目支持业务自定义的 OTel 标签，用于关联业务上下文：
+
+| OTel Custom Tag Name         | Field Type | Field Description                  | Remarks                                                                                                                           |
+| ---------------------------- | ---------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| custom.seatalk.user.id       | number     | seatalk user id                    | not seatalk id                                                                                                                    |
+| custom.spark.conversation.id | String     | Desensitized spark conversation id | 1. 脱敏规则：保留有效 ID 的后 20%（示例：***30wn82RV6g）`<br>`2. 在 IM 相关请求中强制携带，当没有 Trace ID 时作为回退检索标识符 |
+
+#### 脱敏函数实现
+
+```javascript
+/**
+ * 脱敏 Spark Conversation ID
+ * 规则：保留有效 ID 的后 20%，前面部分用 *** 替代
+ * 示例：abc123xyz789def456uvw30wn82RV6g -> ***30wn82RV6g
+ */
+function desensitizeConversationId(conversationId) {
+    if (!conversationId || typeof conversationId !== 'string') {
+        return '';
+    }
+    const retainLength = Math.ceil(conversationId.length * 0.2);
+    const retainedPart = conversationId.slice(-retainLength);
+    return `***${retainedPart}`;
+}
+```
+
+#### 使用示例
+
+```javascript
+// 模拟的自定义标签数据
+const MOCK_CUSTOM_TAGS = {
+    seatalkUserId: 123456789,
+    sparkConversationIdRaw: 'abc123xyz789def456uvw30wn82RV6g'
+};
+
+// 脱敏处理
+const desensitizedConversationId = desensitizeConversationId(
+    MOCK_CUSTOM_TAGS.sparkConversationIdRaw
+);
+// 结果: "***30wn82RV6g"
+
+// 在创建 span 时添加自定义标签
+const span = tracer.startSpan('Client_TriggerRequest', {
+    attributes: {
+        'custom.seatalk.user.id': MOCK_CUSTOM_TAGS.seatalkUserId,
+        'custom.spark.conversation.id': desensitizedConversationId
+    }
+});
+```
+
+## 为什么使用手动插桩？
+
+### 禁用自动插桩的原因
 
 1. **精准控制**：仅在用户点击按钮时创建 span，避免页面加载、滚动等无关操作产生大量 trace 数据
 2. **减少性能消耗**：不使用 fetch/xhr 自动插桩，避免所有网络请求都被追踪（如静态资源、第三方 API）
 3. **降低数据噪音**：只追踪核心业务链路，trace 数据更加清晰有价值
-4. **灵活可控**：可以根据业务需求精确控制哪些操作需要追踪
+4. **教学目的**：手动注入 traceparent 可以清楚理解链路传播原理
 
 ### 手动插桩 vs 自动插桩
 
-| 特性 | 手动插桩 | 自动插桩 |
-|------|---------|---------|
-| 性能开销 | 低（仅核心链路） | 高（全局所有请求） |
-| 数据精度 | 高（精准业务 span） | 低（包含大量噪音） |
-| 灵活性 | 高（完全可控） | 低（全局统一） |
-| 实现复杂度 | 中（需手动编码） | 低（配置即可） |
+| 特性       | 官方 SDK + 手动插桩 | 官方 SDK + 自动插桩 |
+| ---------- | ------------------- | ------------------- |
+| 性能开销   | 低（仅核心链路）    | 高（全局所有请求）  |
+| 数据精度   | 高（精准业务 span） | 低（包含大量噪音）  |
+| 灵活性     | 高（完全可控）      | 中（可配置过滤）    |
+| 实现复杂度 | 中（需手动编码）    | 低（配置即可）      |
 
 ## 调用链路
 
 ```
-Client (本服务)
-    ↓ HTTP POST /api/call
+Client (本服务) - React + OpenTelemetry SDK
+    ↓ HTTP POST /api/call (手动注入 traceparent)
 python_server
     ↓
 nodejs_server
@@ -139,6 +237,14 @@ go_server/server02
 go_server/server03
 ```
 
-## Jaeger 查看
+## 配置说明
 
-trace 数据发送到 Jaeger 后，可以在 Jaeger UI 中搜索服务名 `Client` 查看前端发起的链路追踪信息。
+在 `src/tracing.js` 中修改以下配置：
+
+```javascript
+export const config = {
+    SERVICE_NAME: 'Client',                              // 服务名
+    PYTHON_SERVER_URL: 'http://localhost:8001/api/call', // 后端 API 地址
+    JAEGER_HTTP_ENDPOINT: 'http://localhost:3000/proxy/v1/traces' // Jaeger OTLP 端点
+};
+```

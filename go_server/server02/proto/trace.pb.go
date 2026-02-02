@@ -23,13 +23,10 @@ const (
 
 // ProcessRequest 请求消息
 type ProcessRequest struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	Message     string                 `protobuf:"bytes,1,opt,name=message,proto3" json:"message,omitempty"`
-	FromService string                 `protobuf:"bytes,2,opt,name=from_service,json=fromService,proto3" json:"from_service,omitempty"`
-	Timestamp   string                 `protobuf:"bytes,3,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
-	// W3C Trace Context headers (用于手动传递 trace 上下文)
-	Traceparent   string `protobuf:"bytes,4,opt,name=traceparent,proto3" json:"traceparent,omitempty"`
-	Tracestate    string `protobuf:"bytes,5,opt,name=tracestate,proto3" json:"tracestate,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Message       string                 `protobuf:"bytes,1,opt,name=message,proto3" json:"message,omitempty"`
+	FromService   string                 `protobuf:"bytes,2,opt,name=from_service,json=fromService,proto3" json:"from_service,omitempty"`
+	Timestamp     string                 `protobuf:"bytes,3,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -81,20 +78,6 @@ func (x *ProcessRequest) GetFromService() string {
 func (x *ProcessRequest) GetTimestamp() string {
 	if x != nil {
 		return x.Timestamp
-	}
-	return ""
-}
-
-func (x *ProcessRequest) GetTraceparent() string {
-	if x != nil {
-		return x.Traceparent
-	}
-	return ""
-}
-
-func (x *ProcessRequest) GetTracestate() string {
-	if x != nil {
-		return x.Tracestate
 	}
 	return ""
 }
@@ -188,15 +171,11 @@ var File_trace_proto protoreflect.FileDescriptor
 
 const file_trace_proto_rawDesc = "" +
 	"\n" +
-	"\vtrace.proto\x12\x05trace\"\xad\x01\n" +
+	"\vtrace.proto\x12\x05trace\"k\n" +
 	"\x0eProcessRequest\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x12!\n" +
 	"\ffrom_service\x18\x02 \x01(\tR\vfromService\x12\x1c\n" +
-	"\ttimestamp\x18\x03 \x01(\tR\ttimestamp\x12 \n" +
-	"\vtraceparent\x18\x04 \x01(\tR\vtraceparent\x12\x1e\n" +
-	"\n" +
-	"tracestate\x18\x05 \x01(\tR\n" +
-	"tracestate\"\xad\x01\n" +
+	"\ttimestamp\x18\x03 \x01(\tR\ttimestamp\"\xad\x01\n" +
 	"\x0fProcessResponse\x12\x18\n" +
 	"\aservice\x18\x01 \x01(\tR\aservice\x12\x19\n" +
 	"\btrace_id\x18\x02 \x01(\tR\atraceId\x12\x17\n" +

@@ -15,9 +15,6 @@ message ProcessRequest {
   string message = 1;
   string from_service = 2;
   string timestamp = 3;
-  // W3C Trace Context headers (用于手动传递 trace 上下文)
-  string traceparent = 4;
-  string tracestate = 5;
 }
 
 // ProcessResponse 响应消息

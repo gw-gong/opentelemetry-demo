@@ -32,9 +32,7 @@ logger = logging.getLogger(__name__)
 
 # ===== 手动创建 Resource =====
 resource = Resource.create({
-    "service.name": SERVICE_NAME,
-    "service.version": "1.0.0",
-    "deployment.environment": "demo"
+    "service.name": SERVICE_NAME
 })
 
 # ===== 手动创建 OTLP HTTP Exporter =====
@@ -98,13 +96,6 @@ def call_handler(request):
     with tracer.start_as_current_span(
         f"{SERVICE_NAME}_HandleRequest",
         context=ctx,
-        kind=SpanKind.SERVER,
-        attributes={
-            "http.method": request.method,
-            "http.url": request.build_absolute_uri(),
-            "http.scheme": request.scheme,
-            "component": "django",
-        }
     ) as span:
         try:
             # 解析请求体
@@ -123,7 +114,6 @@ def call_handler(request):
             
             # 设置 span 成功状态
             span.set_status(Status(StatusCode.OK))
-            span.set_attribute("http.status_code", 200)
             
             return JsonResponse({
                 "service": SERVICE_NAME,
@@ -138,7 +128,6 @@ def call_handler(request):
         except Exception as e:
             logger.error(f"[{SERVICE_NAME}] 请求处理失败: {str(e)}")
             span.set_status(Status(StatusCode.ERROR, str(e)))
-            span.record_exception(e)
             
             return JsonResponse({
                 "service": SERVICE_NAME,
@@ -150,52 +139,35 @@ def call_handler(request):
 def call_nodejs_server(payload):
     """
     调用 nodejs_server
-    手动创建 span 包裹 HTTP 请求，SDK 自动传递 trace 上下文
     """
-    # ===== 手动创建 span（HTTP 调用插桩） =====
-    with tracer.start_as_current_span(
-        f"{SERVICE_NAME}_CallNodejsServer",
-        kind=SpanKind.CLIENT,
-        attributes={
-            "http.method": "POST",
-            "http.url": NODEJS_SERVER_URL,
-            "peer.service": "NodejsServer"
+    try:
+        # ===== 准备请求头，注入 trace 上下文 =====
+        headers = {
+            "Content-Type": "application/json"
         }
-    ) as span:
-        try:
-            # ===== 准备请求头，注入 trace 上下文 =====
-            headers = {
-                "Content-Type": "application/json"
-            }
-            # 使用 propagator 注入 trace 上下文到请求头
-            inject(headers, setter=carrier_setter)
-            
-            logger.info(f"[{SERVICE_NAME}] 调用 NodejsServer: {NODEJS_SERVER_URL}")
-            logger.info(f"[{SERVICE_NAME}] 注入 headers: {headers}")
-            
-            # 发起 HTTP 请求
-            response = requests.post(
-                NODEJS_SERVER_URL,
-                json={
-                    **payload,
-                    "from_service": SERVICE_NAME
-                },
-                headers=headers,
-                timeout=30
-            )
-            
-            response.raise_for_status()
-            result = response.json()
-            
-            # 设置 span 成功状态
-            span.set_status(Status(StatusCode.OK))
-            span.set_attribute("http.status_code", response.status_code)
-            
-            logger.info(f"[{SERVICE_NAME}] NodejsServer 响应: {result}")
-            return result
-            
-        except requests.RequestException as e:
-            logger.error(f"[{SERVICE_NAME}] 调用 NodejsServer 失败: {str(e)}")
-            span.set_status(Status(StatusCode.ERROR, str(e)))
-            span.record_exception(e)
-            return {"error": str(e)}
+        # 使用 propagator 注入 trace 上下文到请求头
+        inject(headers, setter=carrier_setter)
+        
+        logger.info(f"[{SERVICE_NAME}] 调用 NodejsServer: {NODEJS_SERVER_URL}")
+        logger.info(f"[{SERVICE_NAME}] 注入 headers: {headers}")
+        
+        # 发起 HTTP 请求
+        response = requests.post(
+            NODEJS_SERVER_URL,
+            json={
+                **payload,
+                "from_service": SERVICE_NAME
+            },
+            headers=headers,
+            timeout=30
+        )
+        
+        response.raise_for_status()
+        result = response.json()
+        
+        logger.info(f"[{SERVICE_NAME}] NodejsServer 响应: {result}")
+        return result
+        
+    except requests.RequestException as e:
+        logger.error(f"[{SERVICE_NAME}] 调用 NodejsServer 失败: {str(e)}")
+        return {"error": str(e)}

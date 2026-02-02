@@ -4,7 +4,6 @@
  */
 
 const express = require('express');
-const cors = require('cors');
 const http = require('http');
 
 // ==================== OpenTelemetry 手动初始化 ====================
@@ -14,7 +13,7 @@ const { trace, context, SpanKind, SpanStatusCode } = require('@opentelemetry/api
 const { NodeTracerProvider } = require('@opentelemetry/sdk-trace-node');
 const { BatchSpanProcessor } = require('@opentelemetry/sdk-trace-base');
 const { Resource } = require('@opentelemetry/resources');
-const { SEMRESATTRS_SERVICE_NAME, SEMRESATTRS_SERVICE_VERSION } = require('@opentelemetry/semantic-conventions');
+const { SEMRESATTRS_SERVICE_NAME } = require('@opentelemetry/semantic-conventions');
 const { OTLPTraceExporter } = require('@opentelemetry/exporter-trace-otlp-http');
 const { W3CTraceContextPropagator } = require('@opentelemetry/core');
 const { propagation } = require('@opentelemetry/api');
@@ -27,9 +26,7 @@ const JAEGER_HTTP_ENDPOINT = 'http://10.251.179.31:4318/v1/traces';
 
 // ===== 手动创建 Resource =====
 const resource = new Resource({
-    [SEMRESATTRS_SERVICE_NAME]: SERVICE_NAME,
-    [SEMRESATTRS_SERVICE_VERSION]: '1.0.0',
-    'deployment.environment': 'demo'
+    [SEMRESATTRS_SERVICE_NAME]: SERVICE_NAME
 });
 
 // ===== 手动创建 OTLP HTTP Exporter =====
@@ -59,13 +56,6 @@ console.log(`[OpenTelemetry] 手动初始化完成，服务名: ${SERVICE_NAME}`
 // ==================== Express 服务初始化 ====================
 
 const app = express();
-
-// 配置 CORS 中间件
-app.use(cors({
-    origin: '*',
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'traceparent', 'tracestate']
-}));
 
 // 解析 JSON 请求体
 app.use(express.json());
@@ -101,15 +91,7 @@ app.post('/api/call', async (req, res) => {
     // ===== 手动创建 span（服务入口插桩） =====
     const span = tracer.startSpan(
         `${SERVICE_NAME}_HandleRequest`,
-        {
-            kind: SpanKind.SERVER,
-            attributes: {
-                'http.method': req.method,
-                'http.url': req.originalUrl,
-                'http.scheme': req.protocol,
-                'component': 'express'
-            }
-        },
+        {},
         parentContext
     );
     
@@ -131,7 +113,6 @@ app.post('/api/call', async (req, res) => {
             
             // 设置 span 成功状态
             span.setStatus({ code: SpanStatusCode.OK });
-            span.setAttribute('http.status_code', 200);
             
             res.json({
                 service: SERVICE_NAME,
@@ -146,7 +127,6 @@ app.post('/api/call', async (req, res) => {
         } catch (error) {
             console.error(`[${SERVICE_NAME}] 请求处理失败:`, error.message);
             span.setStatus({ code: SpanStatusCode.ERROR, message: error.message });
-            span.recordException(error);
             
             res.status(500).json({
                 service: SERVICE_NAME,
@@ -162,105 +142,69 @@ app.post('/api/call', async (req, res) => {
 
 /**
  * 调用 go_server01
- * 手动创建 span 包裹 HTTP 请求，SDK 自动传递 trace 上下文
  */
 function callGoServer01(payload) {
     return new Promise((resolve, reject) => {
-        // ===== 手动创建 span（HTTP 调用插桩） =====
-        const span = tracer.startSpan(
-            `${SERVICE_NAME}_CallGoServer01`,
-            {
-                kind: SpanKind.CLIENT,
-                attributes: {
-                    'http.method': 'POST',
-                    'http.url': GO_SERVER01_URL,
-                    'peer.service': 'GoServer01'
+        try {
+            // ===== 准备请求头，注入 trace 上下文 =====
+            const headers = {
+                'Content-Type': 'application/json'
+            };
+            injectContext(headers);
+            
+            console.log(`[${SERVICE_NAME}] 调用 GoServer01: ${GO_SERVER01_URL}`);
+            console.log(`[${SERVICE_NAME}] 注入 headers:`, headers);
+            
+            // 解析 URL
+            const url = new URL(GO_SERVER01_URL);
+            
+            const requestData = JSON.stringify({
+                ...payload,
+                from_service: SERVICE_NAME
+            });
+            
+            const options = {
+                hostname: url.hostname,
+                port: url.port || 80,
+                path: url.pathname,
+                method: 'POST',
+                headers: {
+                    ...headers,
+                    'Content-Length': Buffer.byteLength(requestData)
                 }
-            }
-        );
-        
-        // 在 span 上下文中执行请求
-        context.with(trace.setSpan(context.active(), span), () => {
-            try {
-                // ===== 准备请求头，注入 trace 上下文 =====
-                const headers = {
-                    'Content-Type': 'application/json'
-                };
-                injectContext(headers);
+            };
+            
+            const req = http.request(options, (res) => {
+                let data = '';
                 
-                console.log(`[${SERVICE_NAME}] 调用 GoServer01: ${GO_SERVER01_URL}`);
-                console.log(`[${SERVICE_NAME}] 注入 headers:`, headers);
-                
-                // 解析 URL
-                const url = new URL(GO_SERVER01_URL);
-                
-                const requestData = JSON.stringify({
-                    ...payload,
-                    from_service: SERVICE_NAME
+                res.on('data', (chunk) => {
+                    data += chunk;
                 });
                 
-                const options = {
-                    hostname: url.hostname,
-                    port: url.port || 80,
-                    path: url.pathname,
-                    method: 'POST',
-                    headers: {
-                        ...headers,
-                        'Content-Length': Buffer.byteLength(requestData)
+                res.on('end', () => {
+                    try {
+                        const result = JSON.parse(data);
+                        console.log(`[${SERVICE_NAME}] GoServer01 响应:`, result);
+                        resolve(result);
+                    } catch (parseError) {
+                        reject(parseError);
                     }
-                };
-                
-                const req = http.request(options, (res) => {
-                    let data = '';
-                    
-                    res.on('data', (chunk) => {
-                        data += chunk;
-                    });
-                    
-                    res.on('end', () => {
-                        try {
-                            const result = JSON.parse(data);
-                            
-                            // 设置 span 成功状态
-                            span.setStatus({ code: SpanStatusCode.OK });
-                            span.setAttribute('http.status_code', res.statusCode);
-                            span.end();
-                            
-                            console.log(`[${SERVICE_NAME}] GoServer01 响应:`, result);
-                            resolve(result);
-                            
-                        } catch (parseError) {
-                            span.setStatus({ code: SpanStatusCode.ERROR, message: parseError.message });
-                            span.end();
-                            reject(parseError);
-                        }
-                    });
                 });
-                
-                req.on('error', (error) => {
-                    console.error(`[${SERVICE_NAME}] 调用 GoServer01 失败:`, error.message);
-                    span.setStatus({ code: SpanStatusCode.ERROR, message: error.message });
-                    span.recordException(error);
-                    span.end();
-                    resolve({ error: error.message });
-                });
-                
-                req.write(requestData);
-                req.end();
-                
-            } catch (error) {
-                span.setStatus({ code: SpanStatusCode.ERROR, message: error.message });
-                span.end();
-                reject(error);
-            }
-        });
+            });
+            
+            req.on('error', (error) => {
+                console.error(`[${SERVICE_NAME}] 调用 GoServer01 失败:`, error.message);
+                resolve({ error: error.message });
+            });
+            
+            req.write(requestData);
+            req.end();
+            
+        } catch (error) {
+            reject(error);
+        }
     });
 }
-
-// 健康检查接口
-app.get('/health', (req, res) => {
-    res.json({ status: 'ok', service: SERVICE_NAME });
-});
 
 // 启动服务
 app.listen(PORT, () => {

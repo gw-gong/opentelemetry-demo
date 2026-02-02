@@ -9,6 +9,7 @@
 - **跨协议调用**：支持 HTTP 和 gRPC 协议的链路追踪
 - **SDK 自动传上下文**：服务间调用通过 OpenTelemetry SDK 自动传递 trace/span 上下文（无需手动处理 header/metadata）
 - **无全局性能损耗**：避免全局埋点带来的无差别性能消耗，手动插桩仅针对核心入口/调用链路
+- **100% 采样率**：所有服务均配置 100% 采样，确保每条 trace 都被完整记录，便于问题排查和链路分析
 
 ## 完整调用链路
 
@@ -28,15 +29,15 @@ go_server/server03 (Go gRPC服务)
 
 ## 服务端口总览
 
-| 服务名称 | 语言/框架 | 协议 | 端口 | 地址 |
-|---------|----------|------|------|------|
-| client | React | HTTP | 8000 | http://localhost:8000 |
-| proxy | Go/net/http | HTTP | 3000 | http://localhost:3000 |
-| python_server | Python/Django | HTTP | 8001 | http://localhost:8001 |
-| nodejs_server | Node.js/Express | HTTP | 8002 | http://localhost:8002 |
-| go_server/server01 | Go/net/http | HTTP | 8003 | http://localhost:8003 |
-| go_server/server02 | Go/net/http | HTTP | 8004 | http://localhost:8004 |
-| go_server/server03 | Go/gRPC | gRPC | 8005 | localhost:8005 |
+| 服务名称           | 语言/框架       | 协议 | 端口 | 地址                  |
+| ------------------ | --------------- | ---- | ---- | --------------------- |
+| client             | React           | HTTP | 8000 | http://localhost:8000 |
+| proxy              | Go/net/http     | HTTP | 3000 | http://localhost:3000 |
+| python_server      | Python/Django   | HTTP | 8001 | http://localhost:8001 |
+| nodejs_server      | Node.js/Express | HTTP | 8002 | http://localhost:8002 |
+| go_server/server01 | Go/net/http     | HTTP | 8003 | http://localhost:8003 |
+| go_server/server02 | Go/net/http     | HTTP | 8004 | http://localhost:8004 |
+| go_server/server03 | Go/gRPC         | gRPC | 8005 | localhost:8005        |
 
 ## 目录结构
 
@@ -121,7 +122,7 @@ npm start
 ```bash
 cd python_server
 python -m venv venv
-source venv/bin/activate  # Windows: venv\Scripts\activate
+source venv/bin/activate
 pip install -r requirements.txt
 python manage.py runserver 8001
 # 服务启动在 http://localhost:8001
@@ -141,9 +142,8 @@ go run main.go
 
 ```bash
 cd client
-# 使用任意静态服务器，例如：
-python -m http.server 8000
-# 或直接浏览器打开 index.html
+npm install  # 已完成
+npm run dev  # 已运行，访问 http://localhost:8000/
 ```
 
 **8. 触发链路**
@@ -154,13 +154,15 @@ python -m http.server 8000
 
 本项目配置的 Jaeger Collector 地址：
 
-- **gRPC 端点**: `10.251.179.31:4317`
-- **HTTP 端点**: `10.251.179.31:4318`
+- **gRPC 端点**: `10.251.179.31:4317` 测试使用
+- **HTTP 端点**: `10.251.179.31:4318` 测试使用
 
 各服务使用 OTLP 协议将 trace 数据发送到 Jaeger：
+
 - Go 服务使用 gRPC 端点
 - Python/Node.js 服务使用 HTTP 端点
-- 前端通过 proxy 代理服务发送（解决浏览器 CORS 限制）
+- 前端通过 proxy 代理服务发送（解决浏览器 CORS 限制，由端点提供方解决，可以直接忽略）
+- **强烈建议**服务端搭建一个sidecar，Jaeger Agent。
 
 查看链路追踪：访问 Jaeger UI 搜索对应服务名即可查看完整链路。
 

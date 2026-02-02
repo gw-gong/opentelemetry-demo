@@ -2,6 +2,8 @@
 
 基于 Django 实现的轻量 HTTP 服务，演示 Python/OpenTelemetry 手动插桩。
 
+> **采样率**：本项目所有服务均配置 **100% 采样率**（`AlwaysSample`），无论测试环境还是生产环境都确保每条 trace 完整记录，便于问题排查和全链路分析。
+
 ## 运行方式
 
 ### 1. 创建虚拟环境
@@ -78,7 +80,6 @@ tracer = trace.get_tracer("PythonServer", "1.0.0")
 ### 2. 服务入口手动创建 Span
 
 ```python
-from opentelemetry.trace import SpanKind
 from opentelemetry.propagate import extract
 
 def call_handler(request):
@@ -87,16 +88,23 @@ def call_handler(request):
     ctx = extract(carrier)
     
     # 手动创建 span（服务入口插桩）
+    # 规范：operationName = 服务名_接口名
     with tracer.start_as_current_span(
         "PythonServer_HandleRequest",
         context=ctx,
-        kind=SpanKind.SERVER
     ) as span:
         # 业务逻辑...
         span.set_status(Status(StatusCode.OK))
 ```
 
-### 3. HTTP 调用手动包裹并自动传上下文
+**关键 SDK 调用：**
+| SDK 方法 | 用途 | 对应规范字段 |
+|---------|------|-------------|
+| `tracer.start_as_current_span("服务名_接口名", context=ctx)` | 创建 span | operationName |
+| `span.set_status(Status(StatusCode.OK))` | 设置成功状态 | otel.status_code |
+| `span.set_status(Status(StatusCode.ERROR, str(e)))` | 设置错误状态 | otel.status_code + otel.status_description |
+
+### 3. HTTP 调用手动包裹并传递上下文
 
 ```python
 from opentelemetry.propagate import inject
@@ -108,12 +116,18 @@ def call_nodejs_server(payload):
         kind=SpanKind.CLIENT
     ) as span:
         headers = {"Content-Type": "application/json"}
-        # 使用 propagator 注入 trace 上下文
+        # 使用 propagator 注入 trace 上下文（关键：传递 traceparent）
         inject(headers)
         
         response = requests.post(url, json=payload, headers=headers)
-        span.set_attribute("http.status_code", response.status_code)
+        span.set_status(Status(StatusCode.OK))
 ```
+
+**关键 SDK 调用：**
+| SDK 方法 | 用途 |
+|---------|------|
+| `extract(carrier)` | 从请求头提取 trace 上下文 |
+| `inject(headers)` | 向请求头注入 trace 上下文 |
 
 ## 性能说明
 
