@@ -39,7 +39,6 @@ go_server/server03 (Go gRPC Service)
 | go_server/server02 | Go/net/http        | HTTP     | 8004 | http://localhost:8004 |
 | go_server/server03 | Go/gRPC            | gRPC     | 8005 | localhost:8005        |
 
-
 ## Quick Start
 
 ### Prerequisites
@@ -115,7 +114,7 @@ npm run dev  # Already running, access http://localhost:8000/
 
 **8. Trigger the Trace**
 
-Open browser and visit http://localhost:3000 (recommended, using proxy) or http://localhost:8000, click the button on the page to trigger the complete call chain.
+Open browser and visit http://localhost:8000, click the button on the page to trigger the complete call chain.
 
 ## Jaeger Integration
 
