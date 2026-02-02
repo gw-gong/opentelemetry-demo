@@ -114,43 +114,6 @@ func (m MetadataCarrier) Keys() []string {
 1. **封装为拦截器**：将 Inject/Extract 逻辑封装为 gRPC 拦截器
 2. ****本次需求不建议使用 otelgrpc**：`go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc` 提供的开箱即用的拦截器，因为会自动为所有请求注册一个span。**
 
-## 生成 gRPC 代码
-
-如需重新生成 protobuf 代码：
-
-```bash
-cd go_server/server02/proto
-protoc --go_out=. --go_opt=paths=source_relative --go-grpc_out=. --go-grpc_opt=paths=source_relative trace.proto
-```
-
-## API 接口
-
-### POST /api/call
-
-接收 server01 的 HTTP 请求，处理后通过 gRPC 调用 server03。
-
-**请求示例：**
-
-```json
-{
-    "message": "Hello from Client",
-    "from_service": "GoServer01"
-}
-```
-
-**响应示例：**
-
-```json
-{
-    "service": "GoServer02",
-    "trace_id": "abc123...",
-    "span_id": "def456...",
-    "message": "处理完成 from GoServer02",
-    "received": { "message": "Hello from Client" },
-    "downstream_response": { /* go_server03 响应 */ },
-    "timestamp": "2024-01-01T00:00:01Z"
-}
-```
 
 ## 调用链路
 

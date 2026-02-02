@@ -119,34 +119,6 @@ func callServer02(ctx context.Context, payload *RequestPayload) {
 | `otel.GetTextMapPropagator().Extract()` | 从请求头提取 trace 上下文 |
 | `otel.GetTextMapPropagator().Inject()` | 向请求头注入 trace 上下文 |
 
-## API 接口
-
-### POST /api/call
-
-接收 nodejs_server 请求，处理后调用 go_server02。
-
-**请求示例：**
-
-```json
-{
-    "message": "Hello from Client",
-    "from_service": "NodejsServer"
-}
-```
-
-**响应示例：**
-
-```json
-{
-    "service": "GoServer01",
-    "trace_id": "abc123...",
-    "span_id": "def456...",
-    "message": "处理完成 from GoServer01",
-    "received": { "message": "Hello from Client" },
-    "downstream_response": { /* go_server02 响应 */ },
-    "timestamp": "2024-01-01T00:00:01Z"
-}
-```
 
 ## 调用链路
 

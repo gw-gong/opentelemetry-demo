@@ -99,43 +99,6 @@ func (m MetadataCarrier) Keys() []string {
 1. **封装为拦截器**：将 Extract 逻辑封装为 gRPC 服务端拦截器
 2. **本次需求不建议使用 otelgrpc**：`go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc` 提供的开箱即用的拦截器，因为会自动为所有请求注册一个span。
 
-## 生成 gRPC 代码
-
-如需重新生成 protobuf 代码：
-
-```bash
-cd go_server/server03/proto
-protoc --go_out=. --go_opt=paths=source_relative --go-grpc_out=. --go-grpc_opt=paths=source_relative trace.proto
-```
-
-## gRPC 接口
-
-### TraceService.Process
-
-处理来自 server02 的 gRPC 请求，作为链路终点。
-
-**请求消息：**
-
-```protobuf
-message ProcessRequest {
-  string message = 1;
-  string from_service = 2;
-  string timestamp = 3;
-}
-```
-
-**响应消息：**
-
-```protobuf
-message ProcessResponse {
-  string service = 1;
-  string trace_id = 2;
-  string span_id = 3;
-  string message = 4;
-  string timestamp = 5;
-  string error = 6;
-}
-```
 
 ## 调用链路
 
@@ -152,14 +115,3 @@ go_server/server02
     ↓ gRPC TraceService.Process (trace 通过 metadata 自动传递)
 GoServer03 (本服务 - 链路终点)
 ```
-
-## 链路终点说明
-
-本服务是整个调用链路的终点，不再调用下游服务。收到请求后：
-
-1. otelgrpc 拦截器自动从 metadata 提取 trace 上下文
-2. 创建业务 span
-3. 执行业务逻辑
-4. 返回响应给上游服务
-
-所有 span 数据都会发送到 Jaeger，可以在 Jaeger UI 中看到完整的调用链路。

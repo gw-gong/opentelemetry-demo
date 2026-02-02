@@ -99,44 +99,6 @@ This example directly calls SDK in business code, suitable for learning. For pro
 1. **Encapsulate as Interceptors**: Wrap Extract logic into gRPC server interceptors
 2. **Not recommended to use otelgrpc for this requirement**: The `go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc` package provides ready-to-use interceptors, but it automatically registers a span for all requests.
 
-## Generate gRPC Code
-
-To regenerate protobuf code:
-
-```bash
-cd go_server/server03/proto
-protoc --go_out=. --go_opt=paths=source_relative --go-grpc_out=. --go-grpc_opt=paths=source_relative trace.proto
-```
-
-## gRPC Interface
-
-### TraceService.Process
-
-Handles gRPC requests from server02, serves as chain endpoint.
-
-**Request Message:**
-
-```protobuf
-message ProcessRequest {
-  string message = 1;
-  string from_service = 2;
-  string timestamp = 3;
-}
-```
-
-**Response Message:**
-
-```protobuf
-message ProcessResponse {
-  string service = 1;
-  string trace_id = 2;
-  string span_id = 3;
-  string message = 4;
-  string timestamp = 5;
-  string error = 6;
-}
-```
-
 ## Call Chain
 
 ```
@@ -152,14 +114,3 @@ go_server/server02
     ↓ gRPC TraceService.Process (trace propagates via metadata automatically)
 GoServer03 (This Service - Chain Endpoint)
 ```
-
-## Chain Endpoint Notes
-
-This service is the endpoint of the entire call chain, no downstream services are called. Upon receiving a request:
-
-1. otelgrpc interceptor automatically extracts trace context from metadata
-2. Creates business span
-3. Executes business logic
-4. Returns response to upstream service
-
-All span data is sent to Jaeger, where you can view the complete call chain in Jaeger UI.

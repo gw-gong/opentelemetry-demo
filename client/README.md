@@ -8,8 +8,6 @@ Based on **Vite + React + OpenTelemetry Official SDK**, implementing frontend ma
 
 - **Official SDK**: Uses OpenTelemetry official JavaScript SDK (installed via npm)
 - **Pure Manual Instrumentation**: No auto-instrumentation enabled, complete control over span creation and lifecycle
-- **Modern Build**: Uses Vite for hot reload and production optimization
-- **Custom Tags**: Supports custom business OTel tags with data desensitization
 
 ## Project Structure
 
@@ -52,17 +50,17 @@ npm run preview
 
 ## Core Dependencies
 
-| Package                                 | Version | Purpose                    |
-| --------------------------------------- | ------- | -------------------------- |
-| react                                   | 18.x    | React core library         |
-| react-dom                               | 18.x    | React DOM rendering        |
-| @opentelemetry/api                      | 1.7.0   | OpenTelemetry Core API     |
-| @opentelemetry/sdk-trace-web            | 1.21.0  | Web TracerProvider         |
-| @opentelemetry/sdk-trace-base           | 1.21.0  | Trace SDK base module      |
-| @opentelemetry/resources                | 1.21.0  | Resource definition        |
-| @opentelemetry/semantic-conventions     | 1.21.0  | Semantic conventions       |
-| @opentelemetry/exporter-trace-otlp-http | 0.48.0  | OTLP HTTP Exporter         |
-| @opentelemetry/context-zone             | 1.21.0  | Async context management   |
+| Package                                 | Version | Purpose                  |
+| --------------------------------------- | ------- | ------------------------ |
+| react                                   | 18.x    | React core library       |
+| react-dom                               | 18.x    | React DOM rendering      |
+| @opentelemetry/api                      | 1.7.0   | OpenTelemetry Core API   |
+| @opentelemetry/sdk-trace-web            | 1.21.0  | Web TracerProvider       |
+| @opentelemetry/sdk-trace-base           | 1.21.0  | Trace SDK base module    |
+| @opentelemetry/resources                | 1.21.0  | Resource definition      |
+| @opentelemetry/semantic-conventions     | 1.21.0  | Semantic conventions     |
+| @opentelemetry/exporter-trace-otlp-http | 0.48.0  | OTLP HTTP Exporter       |
+| @opentelemetry/context-zone             | 1.21.0  | Async context management |
 
 ## Manual Instrumentation Key Points
 
@@ -156,52 +154,10 @@ fetch(url, {
 
 This project supports custom business OTel tags for correlating business context:
 
-| OTel Custom Tag Name         | Field Type | Field Description                  | Remarks                                                                                                                                   |
-| ---------------------------- | ---------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| custom.seatalk.user.id       | number     | seatalk user id                    | not seatalk id                                                                                                                            |
-| custom.spark.conversation.id | String     | Desensitized spark conversation id | 1. Desensitization rule: retain last 20% of valid ID (example: ***30wn82RV6g)<br>2. Required in IM-related requests, fallback ID when no Trace ID |
-
-#### Desensitization Function Implementation
-
-```javascript
-/**
- * Desensitize Spark Conversation ID
- * Rule: Retain last 20% of valid ID, replace front part with ***
- * Example: abc123xyz789def456uvw30wn82RV6g -> ***30wn82RV6g
- */
-function desensitizeConversationId(conversationId) {
-    if (!conversationId || typeof conversationId !== 'string') {
-        return '';
-    }
-    const retainLength = Math.ceil(conversationId.length * 0.2);
-    const retainedPart = conversationId.slice(-retainLength);
-    return `***${retainedPart}`;
-}
-```
-
-#### Usage Example
-
-```javascript
-// Mock custom tag data
-const MOCK_CUSTOM_TAGS = {
-    seatalkUserId: 123456789,
-    sparkConversationIdRaw: 'abc123xyz789def456uvw30wn82RV6g'
-};
-
-// Desensitize
-const desensitizedConversationId = desensitizeConversationId(
-    MOCK_CUSTOM_TAGS.sparkConversationIdRaw
-);
-// Result: "***30wn82RV6g"
-
-// Add custom tags when creating span
-const span = tracer.startSpan('Client_TriggerRequest', {
-    attributes: {
-        'custom.seatalk.user.id': MOCK_CUSTOM_TAGS.seatalkUserId,
-        'custom.spark.conversation.id': desensitizedConversationId
-    }
-});
-```
+| OTel Custom Tag Name         | Field Type | Field Description                  | Remarks                                                                                                                                               |
+| ---------------------------- | ---------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| custom.seatalk.user.id       | number     | seatalk user id                    | not seatalk id                                                                                                                                        |
+| custom.spark.conversation.id | String     | Desensitized spark conversation id | 1. Desensitization rule: retain last 20% of valid ID (example: ***30wn82RV6g)`<br>`2. Required in IM-related requests, fallback ID when no Trace ID |
 
 ## Why Use Manual Instrumentation?
 
@@ -211,15 +167,6 @@ const span = tracer.startSpan('Client_TriggerRequest', {
 2. **Reduced Performance Cost**: No fetch/xhr auto-instrumentation, avoid tracking all network requests (static resources, third-party APIs, etc.)
 3. **Lower Data Noise**: Track only core business chains, making trace data clearer and more valuable
 4. **Educational Purpose**: Manual traceparent injection clearly demonstrates trace propagation principles
-
-### Manual vs Auto-Instrumentation Comparison
-
-| Feature              | Official SDK + Manual   | Official SDK + Auto     |
-| -------------------- | ----------------------- | ----------------------- |
-| Performance Overhead | Low (core chain only)   | High (all requests)     |
-| Data Precision       | High (precise business) | Low (includes noise)    |
-| Flexibility          | High (full control)     | Medium (configurable)   |
-| Implementation       | Medium (manual coding)  | Low (config only)       |
 
 ## Call Chain
 

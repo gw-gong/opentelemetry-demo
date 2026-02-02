@@ -114,43 +114,6 @@ This example directly calls SDK in business code, suitable for learning. For pro
 1. **Encapsulate as Interceptors**: Wrap Inject/Extract logic into gRPC interceptors
 2. **Not recommended to use otelgrpc for this requirement**: The `go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc` package provides ready-to-use interceptors, but it automatically registers a span for all requests.
 
-## Generate gRPC Code
-
-To regenerate protobuf code:
-
-```bash
-cd go_server/server02/proto
-protoc --go_out=. --go_opt=paths=source_relative --go-grpc_out=. --go-grpc_opt=paths=source_relative trace.proto
-```
-
-## API Endpoint
-
-### POST /api/call
-
-Receives HTTP requests from server01, processes and calls server03 via gRPC.
-
-**Request Example:**
-
-```json
-{
-    "message": "Hello from Client",
-    "from_service": "GoServer01"
-}
-```
-
-**Response Example:**
-
-```json
-{
-    "service": "GoServer02",
-    "trace_id": "abc123...",
-    "span_id": "def456...",
-    "message": "Processed from GoServer02",
-    "received": { "message": "Hello from Client" },
-    "downstream_response": { /* go_server03 response */ },
-    "timestamp": "2024-01-01T00:00:01Z"
-}
-```
 
 ## Call Chain
 
