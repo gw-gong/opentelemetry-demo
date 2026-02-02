@@ -142,58 +142,6 @@ def call_nodejs_server(payload):
 3. **Lower Data Noise**: Track only core call chains, making trace data clearer
 4. **Flexible Customization**: Customize span names, attributes, etc.
 
-### Manual vs Auto-Instrumentation Comparison
-
-| Feature           | Manual Instrumentation    | Django Auto-Instrumentation |
-| ----------------- | ------------------------- | --------------------------- |
-| Performance Cost  | Low (core endpoints only) | High (all requests)         |
-| Middleware Impact | None                      | Every request through all   |
-| Data Volume       | Small (precise business)  | Large (includes framework internals) |
-| Flexibility       | High (full control)       | Low (framework decides)     |
-
-## CORS Configuration
-
-CORS is configured in `settings.py`:
-
-```python
-CORS_ALLOW_ALL_ORIGINS = True
-CORS_ALLOW_HEADERS = [
-    # ... other headers
-    'traceparent',  # W3C Trace Context
-    'tracestate',
-]
-```
-
-Supports cross-origin requests from frontend client and allows `traceparent` header for trace context propagation.
-
-## API Endpoint
-
-### POST /api/call
-
-Receives requests from client, processes and calls nodejs_server.
-
-**Request Example:**
-
-```json
-{
-    "message": "Hello from Client",
-    "timestamp": "2024-01-01T00:00:00.000Z"
-}
-```
-
-**Response Example:**
-
-```json
-{
-    "service": "PythonServer",
-    "trace_id": "abc123...",
-    "span_id": "def456...",
-    "message": "Processed from PythonServer",
-    "received": { "message": "Hello from Client" },
-    "downstream_response": { /* nodejs_server response */ },
-    "timestamp": "2024-01-01T00:00:01.000Z"
-}
-```
 
 ## Call Chain
 

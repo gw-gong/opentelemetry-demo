@@ -146,43 +146,6 @@ function callGoServer01(payload) {
    - Avoid extra async hooks triggered on every request
 3. **Lower Memory Usage**: Manual span lifecycle control, avoid massive short-lived span objects
 
-### Manual vs Auto-Instrumentation Comparison
-
-| Feature           | Manual Instrumentation     | Node.js Auto-Instrumentation |
-| ----------------- | -------------------------- | ---------------------------- |
-| Event Loop Impact | Low (core endpoints only)  | High (intercepts every request) |
-| Memory Usage      | Low (precise span creation) | High (auto-creates many spans) |
-| Data Volume       | Small (precise business)   | Large (includes framework internals) |
-| Flexibility       | High (full control)        | Low (framework decides)       |
-
-## API Endpoint
-
-### POST /api/call
-
-Receives requests from python_server, processes and calls go_server01.
-
-**Request Example:**
-
-```json
-{
-    "message": "Hello from Client",
-    "from_service": "PythonServer"
-}
-```
-
-**Response Example:**
-
-```json
-{
-    "service": "NodejsServer",
-    "trace_id": "abc123...",
-    "span_id": "def456...",
-    "message": "Processed from NodejsServer",
-    "received": { "message": "Hello from Client" },
-    "downstream_response": { /* go_server01 response */ },
-    "timestamp": "2024-01-01T00:00:01.000Z"
-}
-```
 
 ## Call Chain
 

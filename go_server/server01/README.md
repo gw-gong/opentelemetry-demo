@@ -121,34 +121,6 @@ func callServer02(ctx context.Context, payload *RequestPayload) {
 | `otel.GetTextMapPropagator().Extract()` | Extract trace context from request headers |
 | `otel.GetTextMapPropagator().Inject()` | Inject trace context into request headers |
 
-## API Endpoint
-
-### POST /api/call
-
-Receives requests from nodejs_server, processes and calls go_server02.
-
-**Request Example:**
-
-```json
-{
-    "message": "Hello from Client",
-    "from_service": "NodejsServer"
-}
-```
-
-**Response Example:**
-
-```json
-{
-    "service": "GoServer01",
-    "trace_id": "abc123...",
-    "span_id": "def456...",
-    "message": "Processed from GoServer01",
-    "received": { "message": "Hello from Client" },
-    "downstream_response": { /* go_server02 response */ },
-    "timestamp": "2024-01-01T00:00:01Z"
-}
-```
 
 ## Call Chain
 

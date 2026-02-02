@@ -148,7 +148,7 @@ npm run dev  # 已运行，访问 http://localhost:8000/
 
 **8. 触发链路**
 
-打开浏览器访问 http://localhost:3000（推荐，使用 proxy）或 http://localhost:8000，点击页面上的按钮触发完整链路调用。
+打开浏览器访问  http://localhost:8000，点击页面上的按钮触发完整链路调用。
 
 ## Jaeger 接入说明
 

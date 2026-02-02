@@ -146,44 +146,6 @@ function callGoServer01(payload) {
    - 避免每个请求都触发额外的异步钩子
 3. **降低内存占用**：手动控制 span 生命周期，避免大量短生命周期 span 对象
 
-### 手动插桩 vs 自动插桩对比
-
-| 特性         | 手动插桩            | Node.js 自动插桩        |
-| ------------ | ------------------- | ----------------------- |
-| 事件循环影响 | 低（仅核心接口）    | 高（每个请求都拦截）    |
-| 内存占用     | 低（精准创建 span） | 高（自动创建大量 span） |
-| 数据量       | 少（精准业务数据）  | 多（包含框架内部调用）  |
-| 灵活性       | 高（完全可控）      | 低（框架决定）          |
-
-## API 接口
-
-### POST /api/call
-
-接收 python_server 请求，处理后调用 go_server01。
-
-**请求示例：**
-
-```json
-{
-    "message": "Hello from Client",
-    "from_service": "PythonServer"
-}
-```
-
-**响应示例：**
-
-```json
-{
-    "service": "NodejsServer",
-    "trace_id": "abc123...",
-    "span_id": "def456...",
-    "message": "处理完成 from NodejsServer",
-    "received": { "message": "Hello from Client" },
-    "downstream_response": { /* go_server01 响应 */ },
-    "timestamp": "2024-01-01T00:00:01.000Z"
-}
-```
-
 ## 调用链路
 
 ```
