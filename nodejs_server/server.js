@@ -49,7 +49,7 @@ tracerProvider.register();
 propagation.setGlobalPropagator(new W3CTraceContextPropagator());
 
 // ===== Manually get Tracer instance =====
-const tracer = trace.getTracer(SERVICE_NAME, '1.0.0');
+const tracer = trace.getTracer(SERVICE_NAME);
 
 console.log(`[OpenTelemetry] Manual initialization completed, service name: ${SERVICE_NAME}`);
 

@@ -49,8 +49,7 @@ const { W3CTraceContextPropagator } = require('@opentelemetry/core');
 
 // 手动创建 Resource
 const resource = new Resource({
-    'service.name': 'NodejsServer',
-    'service.version': '1.0.0'
+    'service.name': 'NodejsServer'
 });
 
 // 手动创建 Exporter
@@ -67,7 +66,7 @@ tracerProvider.register();
 propagation.setGlobalPropagator(new W3CTraceContextPropagator());
 
 // 手动获取 Tracer
-const tracer = trace.getTracer('NodejsServer', '1.0.0');
+const tracer = trace.getTracer('NodejsServer');
 ```
 
 ### 2. 服务入口手动创建 Span

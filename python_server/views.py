@@ -54,7 +54,7 @@ propagator = TraceContextTextMapPropagator()
 set_global_textmap(propagator)
 
 # ===== Manually get Tracer instance =====
-tracer = trace.get_tracer(SERVICE_NAME, "1.0.0")
+tracer = trace.get_tracer(SERVICE_NAME)
 
 logger.info(f"[OpenTelemetry] Manual initialization completed, service name: {SERVICE_NAME}")
 

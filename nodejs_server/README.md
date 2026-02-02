@@ -49,8 +49,7 @@ const { W3CTraceContextPropagator } = require('@opentelemetry/core');
 
 // Manually create Resource
 const resource = new Resource({
-    'service.name': 'NodejsServer',
-    'service.version': '1.0.0'
+    'service.name': 'NodejsServer'
 });
 
 // Manually create Exporter
@@ -67,7 +66,7 @@ tracerProvider.register();
 propagation.setGlobalPropagator(new W3CTraceContextPropagator());
 
 // Manually get Tracer
-const tracer = trace.getTracer('NodejsServer', '1.0.0');
+const tracer = trace.getTracer('NodejsServer');
 ```
 
 ### 2. Manually Create Span at Service Entry

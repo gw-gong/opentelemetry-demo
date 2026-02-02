@@ -6,7 +6,7 @@ import { trace, SpanStatusCode, SpanKind } from '@opentelemetry/api';
 import { WebTracerProvider } from '@opentelemetry/sdk-trace-web';
 import { SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
 import { Resource } from '@opentelemetry/resources';
-import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions';
+import { ATTR_SERVICE_NAME } from '@opentelemetry/semantic-conventions';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { ZoneContextManager } from '@opentelemetry/context-zone';
 
@@ -20,7 +20,6 @@ export const config = {
 // Create Resource (define service name and other metadata)
 const resource = new Resource({
     [ATTR_SERVICE_NAME]: config.SERVICE_NAME,
-    [ATTR_SERVICE_VERSION]: '1.0.0',
 });
 
 // Create OTLP HTTP exporter (send to Jaeger)
@@ -40,7 +39,7 @@ provider.register({
 });
 
 // Get tracer instance
-export const tracer = trace.getTracer(config.SERVICE_NAME, '1.0.0');
+export const tracer = trace.getTracer(config.SERVICE_NAME);
 
 // Export commonly used SDK enums and utilities
 export { SpanStatusCode, SpanKind };

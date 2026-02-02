@@ -57,8 +57,7 @@ from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExport
 
 # Manually create Resource
 resource = Resource.create({
-    "service.name": "PythonServer",
-    "service.version": "1.0.0"
+    "service.name": "PythonServer"
 })
 
 # Manually create Exporter
@@ -74,7 +73,7 @@ tracer_provider.add_span_processor(BatchSpanProcessor(exporter))
 trace.set_tracer_provider(tracer_provider)
 
 # Manually get Tracer
-tracer = trace.get_tracer("PythonServer", "1.0.0")
+tracer = trace.get_tracer("PythonServer")
 ```
 
 ### 2. Manually Create Span at Service Entry
