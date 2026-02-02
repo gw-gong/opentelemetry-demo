@@ -128,7 +128,7 @@ Each service sends trace data to Jaeger via OTLP protocol:
 - Go services use gRPC endpoint
 - Python/Node.js services use HTTP endpoint
 - Frontend sends via proxy service (solves browser CORS restrictions, handled by endpoint provider, can be ignored)
-- **Strongly recommended** to set up a sidecar Jaeger Agent on the server side
+- **Strongly recommended** to set up a sidecar "otel collector" on the server side
 
 View traces: Visit Jaeger UI and search by service name to view the complete call chain.
 
