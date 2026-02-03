@@ -148,22 +148,6 @@ func writeJSONResponse(w http.ResponseWriter, statusCode int, data interface{}) 
 	json.NewEncoder(w).Encode(data)
 }
 
-// corsMiddleware is the CORS middleware
-func corsMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, traceparent, tracestate")
-
-		if r.Method == "OPTIONS" {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-
-		next.ServeHTTP(w, r)
-	})
-}
-
 func main() {
 	ctx := context.Background()
 
@@ -189,7 +173,7 @@ func main() {
 	log.Printf("[%s] Service started at http://localhost%s", ServiceName, Port)
 	log.Printf("[%s] API endpoint: POST http://localhost%s/api/call", ServiceName, Port)
 
-	if err := http.ListenAndServe(Port, corsMiddleware(mux)); err != nil {
+	if err := http.ListenAndServe(Port, mux); err != nil {
 		log.Fatalf("Failed to start service: %v", err)
 	}
 }
