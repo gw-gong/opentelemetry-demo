@@ -174,3 +174,8 @@ npm run dev  # 已运行，访问 http://localhost:8000/
 - [go_server/server01/README-CN.md](./go_server/server01/README-CN.md) - Go HTTP 服务01说明
 - [go_server/server02/README-CN.md](./go_server/server02/README-CN.md) - Go HTTP 服务02说明
 - [go_server/server03/README-CN.md](./go_server/server03/README-CN.md) - Go gRPC 服务说明
+
+## 预览
+
+![preview_client](./img/preview_client.png)
+![preview_jaeger](./img/preview_jaeger.png)

@@ -140,3 +140,8 @@ View traces: Visit Jaeger UI and search by service name to view the complete cal
 - [go_server/server01/README.md](./go_server/server01/README.md) - Go HTTP Service 01 Guide
 - [go_server/server02/README.md](./go_server/server02/README.md) - Go HTTP Service 02 Guide
 - [go_server/server03/README.md](./go_server/server03/README.md) - Go gRPC Service Guide
+
+## preview
+
+![preview_client](./img/preview_client.png)
+![preview_jaeger](./img/preview_jaeger.png)
